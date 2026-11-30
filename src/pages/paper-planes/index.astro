@@ -1,0 +1,51 @@
+---
+import Layout from '../../layouts/Layout.astro'
+
+export const title = 'Paper Planes'
+export const description =
+	'A multiplayer paper plane game. Share a seed to join the same room, then shoot each other down.'
+export const date = '2026-11-30'
+export const status = 'live'
+export const tags = ['game', 'multiplayer']
+
+const game = 'https://paper-planes.zander.wtf'
+---
+
+<Layout
+	title="Paper Planes: a multiplayer paper plane game — lab.zander.wtf"
+	description={description}
+	lockZoom
+>
+	<main class="pp">
+		<p class="pp-note">
+			Use the same seed as a friend to join their room and shoot each other.
+			<a href={game} target="_blank" rel="noopener">Open full screen <i class="ph ph-arrow-up-right" aria-hidden="true"></i></a>
+		</p>
+		<iframe
+			class="pp-game"
+			src={game}
+			title="Paper Planes"
+			allow="fullscreen; autoplay; accelerometer; gyroscope"
+			allowfullscreen
+		></iframe>
+	</main>
+</Layout>
+
+<style>
+	.pp {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+	}
+	.pp-note {
+		margin: 0;
+		padding: var(--space-xs) var(--space-md);
+		font-size: var(--step--1);
+	}
+	.pp-game {
+		flex: 1;
+		min-height: 75dvh;
+		width: 100%;
+		border: 0;
+	}
+</style>
