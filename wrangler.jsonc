@@ -19,7 +19,7 @@
 		{
 			"binding": "LAB_DB",
 			"database_name": "lab-zander-wtf",
-			"database_id": "TODO-run-wrangler-d1-create-lab-zander-wtf",
+			"database_id": "eb6be640-88f4-43a3-911e-ba40dddc836b",
 			"migrations_dir": "migrations"
 		}
 	],
