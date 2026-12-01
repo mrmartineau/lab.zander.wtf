@@ -541,6 +541,12 @@ export class GreenScene {
 		this.frameAddress(false)
 	}
 
+	/** No more putts on this hole (it was picked up). */
+	lock() {
+		this.canPutt = false
+		this.wake()
+	}
+
 	get ballPos(): Pt {
 		return [this.state.x, this.state.y]
 	}

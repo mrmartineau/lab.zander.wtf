@@ -75,6 +75,7 @@ export default function Putting() {
 	}
 	const [finished, setFinished] = createSignal(false)
 	const [board, setBoard] = createSignal<Score[] | null>(null)
+	const [boardError, setBoardError] = createSignal(false)
 	const [name, setName] = createSignal(store.get('putting-name') ?? '')
 	const [submitted, setSubmitted] = createSignal<'idle' | 'sending' | 'done' | 'error'>('idle')
 	let lastSpot: Pt = [0, 0]
@@ -172,6 +173,7 @@ export default function Putting() {
 				const [px, py] = scene!.pinPos
 				setToPin(Math.hypot(at[0] - px, at[1] - py))
 				if (putts() >= MAX_PUTTS) {
+					scene!.lock()
 					flash({ text: `Picked up: ${MAX_PUTTS}`, tone: 'bad', next: true })
 					record(MAX_PUTTS)
 				}
@@ -225,12 +227,14 @@ export default function Putting() {
 	// --- leaderboard ---------------------------------------------------------
 	async function loadBoard() {
 		setBoard(null)
+		setBoardError(false)
 		try {
 			const r = await fetch(`/api/putting-scores?course=${course().id}`)
 			if (!r.ok) throw new Error()
 			setBoard(((await r.json()) as { scores: Score[] }).scores)
 		} catch {
 			setBoard([])
+			setBoardError(true)
 		}
 	}
 	createEffect(on(menu, (open) => open && loadBoard()))
@@ -249,6 +253,7 @@ export default function Putting() {
 			})
 			if (!r.ok) throw new Error()
 			setBoard(((await r.json()) as { scores: Score[] }).scores)
+			setBoardError(false)
 			setSubmitted('done')
 		} catch {
 			setSubmitted('error')
@@ -256,19 +261,21 @@ export default function Putting() {
 	}
 
 	const Board = () => (
-		<Show when={board()} fallback={<p class="pg-muted">Loading scores…</p>}>
-			<Show when={board()!.length} fallback={<p class="pg-muted">No rounds yet. Be the first.</p>}>
-				<ol class="pg-board">
-					<For each={board()}>
-						{(s) => (
-							<li>
-								<span class="pg-board-name">{s.name}</span>
-								<span class="pg-muted">{s.country ?? ''}</span>
-								<strong>{s.putts}</strong>
-							</li>
-						)}
-					</For>
-				</ol>
+		<Show when={!boardError()} fallback={<p class="pg-error">Couldn't load the scores. Try again later.</p>}>
+			<Show when={board()} fallback={<p class="pg-muted">Loading scores…</p>}>
+				<Show when={board()!.length} fallback={<p class="pg-muted">No rounds yet. Be the first.</p>}>
+					<ol class="pg-board">
+						<For each={board()}>
+							{(s) => (
+								<li>
+									<span class="pg-board-name">{s.name}</span>
+									<span class="pg-muted">{s.country ?? ''}</span>
+									<strong>{s.putts}</strong>
+								</li>
+							)}
+						</For>
+					</ol>
+				</Show>
 			</Show>
 		</Show>
 	)
