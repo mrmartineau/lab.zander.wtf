@@ -912,7 +912,7 @@ export class GreenScene {
 				this.wake()
 			}
 			this.shiftHeld = e.shiftKey
-			if ((e.target as HTMLElement).closest?.('input, select, textarea, .pg-sheet') || e.metaKey || e.ctrlKey || e.altKey) return
+			if ((e.target as HTMLElement).closest?.('input, select, textarea') || document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey) return
 			if (e.key.startsWith('Arrow')) {
 				e.preventDefault()
 				this.keys.add(e.key)

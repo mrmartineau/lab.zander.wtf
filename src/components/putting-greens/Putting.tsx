@@ -2,6 +2,7 @@
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js'
 import data from './greens.json'
 import { type CourseData, type Pt, hash, placeHole, rng } from './green'
+import { Dialog, DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@mrmartineau/zui/solid'
 import { GreenScene } from './scene'
 import './putting-greens.css'
 
@@ -74,6 +75,16 @@ export default function Putting() {
 		store.set('putting-help-seen', '1')
 	}
 	const [finished, setFinished] = createSignal(false)
+	// The scorecard dialog can be closed and opened again; the round stays finished.
+	const [doneOpen, setDoneOpen] = createSignal(false)
+	// Dialogs slide in from the right on wide screens and up from the bottom on phones.
+	const wide = matchMedia('(min-width: 52rem)')
+	const [side, setSide] = createSignal<'right' | 'bottom'>(wide.matches ? 'right' : 'bottom')
+	const onWide = () => setSide(wide.matches ? 'right' : 'bottom')
+	wide.addEventListener('change', onWide)
+	onCleanup(() => wide.removeEventListener('change', onWide))
+	// A question to answer before something throws away a round.
+	const [ask, setAsk] = createSignal<{ title: string; body: string; run: () => void } | null>(null)
 	const [board, setBoard] = createSignal<Score[] | null>(null)
 	const [boardError, setBoardError] = createSignal(false)
 	const [name, setName] = createSignal(store.get('putting-name') ?? '')
@@ -88,6 +99,16 @@ export default function Putting() {
 	// Putting par: two putts a hole.
 	const toPar = createMemo(() => total() - played() * 2)
 	const canMove = () => mode() === 'free' || holed()
+	// A round with holes played, or a finished one not yet on the leaderboard.
+	const atRisk = () => mode() === 'round' && ((played() > 0 && !finished()) || (finished() && submitted() !== 'done'))
+	const guard = (run: () => void) => {
+		if (!atRisk()) return run()
+		setAsk(
+			finished()
+				? { title: 'Leave without saving your score?', body: `Your round of ${total()} on ${course().name} isn't on the leaderboard yet.`, run }
+				: { title: 'Leave this round?', body: `You've played ${played()} of ${HOLES} holes on ${course().name}. They won't count.`, run },
+		)
+	}
 
 	const flash = (n: Note, ms = 2200) => {
 		clearTimeout(noteTimer)
@@ -118,6 +139,7 @@ export default function Putting() {
 		setCard(Array(HOLES).fill(null))
 		setRoundSeed(Math.floor(Math.random() * 1e9))
 		setFinished(false)
+		setDoneOpen(false)
 		setSubmitted('idle')
 		setHoleIdx(0)
 		setUp()
@@ -138,6 +160,7 @@ export default function Putting() {
 		setCard((c) => c.map((v, i) => (i === holeIdx() ? n : v)))
 		if (holeIdx() === HOLES - 1) {
 			setFinished(true)
+			setDoneOpen(true)
 			loadBoard()
 		}
 	}
@@ -182,7 +205,8 @@ export default function Putting() {
 		setUp()
 
 		const key = (e: KeyboardEvent) => {
-			if ((e.target as HTMLElement).closest('input, select, textarea')) return
+			// Open dialogs keep their own keys; Escape closes them natively.
+			if ((e.target as HTMLElement).closest('input, select, textarea') || document.querySelector('dialog[open]')) return
 			if (e.key === '[') goHole(holeIdx() - 1)
 			else if (e.key === ']' || (e.key === 'Enter' && holed())) next()
 			else if (e.key === 't' || e.key === 'T') toggleTop()
@@ -190,10 +214,6 @@ export default function Putting() {
 			else if ((e.key === 'n' || e.key === 'N') && mode() === 'free') setUp()
 			else if (e.key === '?' || e.key === 'h' || e.key === 'H') setHelp(!help())
 			else if ((e.key === 'f' || e.key === 'F') && canFull) toggleFull()
-			else if (e.key === 'Escape') {
-				setMenu(false)
-				closeHelp()
-			}
 		}
 		addEventListener('keydown', key)
 		const fs = () => setFull(Boolean(doc.fullscreenElement || doc.webkitFullscreenElement))
@@ -327,6 +347,11 @@ export default function Putting() {
 					<Show when={mode() === 'free'}>
 						<span class="pg-round pg-muted">Free play</span>
 					</Show>
+					<Show when={finished() && !doneOpen()}>
+						<button class="zui-button zui-button-size-xs zui-button-color-accent" type="button" onClick={() => setDoneOpen(true)}>
+							Scorecard
+						</button>
+					</Show>
 				</div>
 			</div>
 
@@ -396,15 +421,14 @@ export default function Putting() {
 				</div>
 			</div>
 
-			<Show when={help()}>
-				<div class="pg-sheet-backdrop" onClick={closeHelp} />
-				<section class="pg-sheet pg-help" aria-labelledby="pg-help-title">
-					<header class="pg-sheet-head">
-						<h2 id="pg-help-title">How to play</h2>
-						<button class="zui-button zui-button-variant-ghost zui-button-icon" type="button" onClick={closeHelp} aria-label="Close">
-							<i class="ph ph-x" aria-hidden="true" />
-						</button>
-					</header>
+			<Dialog open={help()} onClose={closeHelp} position={side()} class="pg-dlg pg-help" aria-labelledby="pg-help-title">
+				<DialogHeader>
+					<DialogTitle id="pg-help-title">How to play</DialogTitle>
+					<button class="zui-button zui-button-variant-ghost zui-button-icon zui-dialog-close" type="button" onClick={closeHelp} aria-label="Close">
+						<i class="ph ph-x" aria-hidden="true" />
+					</button>
+				</DialogHeader>
+				<DialogBody>
 					<p>
 						Hole out in as few putts as you can. Each hole starts with the ball as far from the pin as the green allows. Par is two putts
 						a hole, so 36 for a round.
@@ -480,25 +504,26 @@ export default function Putting() {
 						</dl>
 					</Show>
 					<p class="pg-muted">Green shapes, bunkers and trees are real. The slopes on each green are made up.</p>
+				</DialogBody>
+				<DialogFooter>
 					<button class="zui-button zui-button-color-accent" type="button" onClick={closeHelp}>
 						Let's putt
 					</button>
-				</section>
-			</Show>
+				</DialogFooter>
+			</Dialog>
 
-			<Show when={menu()}>
-				<div class="pg-sheet-backdrop" onClick={() => setMenu(false)} />
-				<section class="pg-sheet" aria-label="Courses and leaderboard">
-					<header class="pg-sheet-head">
-						<h2>Courses</h2>
-						<button class="zui-button zui-button-variant-ghost zui-button-icon" type="button" onClick={() => setMenu(false)} aria-label="Close">
-							<i class="ph ph-x" aria-hidden="true" />
-						</button>
-					</header>
+			<Dialog open={menu()} onClose={() => setMenu(false)} position={side()} class="pg-dlg" aria-labelledby="pg-menu-title">
+				<DialogHeader>
+					<DialogTitle id="pg-menu-title">Courses</DialogTitle>
+					<button class="zui-button zui-button-variant-ghost zui-button-icon zui-dialog-close" type="button" onClick={() => setMenu(false)} aria-label="Close">
+						<i class="ph ph-x" aria-hidden="true" />
+					</button>
+				</DialogHeader>
+				<DialogBody>
 					<div class="pg-courses">
 						<For each={COURSES}>
 							{(c, i) => (
-								<button class="pg-course-btn" classList={{ 'is-on': i() === courseIdx() }} type="button" onClick={() => { newRound(i()); setMenu(false) }}>
+								<button class="pg-course-btn" classList={{ 'is-on': i() === courseIdx() }} type="button" onClick={() => guard(() => { newRound(i()); setMenu(false) })}>
 									<strong>{c.name}</strong>
 									<span class="pg-muted">{c.major} 2026</span>
 								</button>
@@ -512,7 +537,7 @@ export default function Putting() {
 					<div class="pg-holes">
 						<For each={course().holes}>
 							{(h, i) => (
-								<button class="pg-hole-btn" classList={{ 'is-on': mode() === 'free' && i() === holeIdx() }} type="button" title={h.name} onClick={() => { setMode('free'); setFinished(false); setHoleIdx(i()); setUp(); setMenu(false) }}>
+								<button class="pg-hole-btn" classList={{ 'is-on': mode() === 'free' && i() === holeIdx() }} type="button" title={h.name} onClick={() => guard(() => { setMode('free'); setFinished(false); setDoneOpen(false); setHoleIdx(i()); setUp(); setMenu(false) })}>
 									{h.n}
 								</button>
 							)}
@@ -529,15 +554,19 @@ export default function Putting() {
 					<p class="pg-credit pg-muted">
 						Green shapes, bunkers and trees © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors. Contours are made up.
 					</p>
-				</section>
-			</Show>
+				</DialogBody>
+			</Dialog>
 
-			<Show when={finished()}>
-				<div class="pg-sheet-backdrop" />
-				<section class="pg-sheet pg-done" aria-label="Round complete">
-					<h2>
+			<Dialog open={doneOpen()} onClose={() => setDoneOpen(false)} closedby="closerequest" class="pg-dlg" aria-labelledby="pg-done-title">
+				<DialogHeader>
+					<DialogTitle id="pg-done-title">
 						{course().name}: {total()} putts <span class="pg-muted">({toPar() > 0 ? `+${toPar()}` : toPar() || 'E'})</span>
-					</h2>
+					</DialogTitle>
+					<button class="zui-button zui-button-variant-ghost zui-button-icon zui-dialog-close" type="button" onClick={() => setDoneOpen(false)} aria-label="Close">
+						<i class="ph ph-x" aria-hidden="true" />
+					</button>
+				</DialogHeader>
+				<DialogBody>
 					<Card />
 					<Show
 						when={submitted() !== 'done'}
@@ -558,16 +587,47 @@ export default function Putting() {
 					</Show>
 					<h2>Leaderboard</h2>
 					<Board />
-					<div class="pg-submit-row">
-						<button class="zui-button" type="button" onClick={() => newRound()}>
-							Play {course().name} again
-						</button>
-						<button class="zui-button zui-button-variant-outline" type="button" onClick={() => { setFinished(false); setMenu(true) }}>
-							Another course
-						</button>
-					</div>
-				</section>
-			</Show>
+				</DialogBody>
+				<DialogFooter>
+					<button class="zui-button zui-button-variant-outline" type="button" onClick={() => { setDoneOpen(false); setMenu(true) }}>
+						Another course
+					</button>
+					<button class="zui-button" type="button" onClick={() => guard(() => newRound())}>
+						Play {course().name} again
+					</button>
+				</DialogFooter>
+			</Dialog>
+
+			<Dialog
+				open={ask() != null}
+				onClose={() => setAsk(null)}
+				closedby="closerequest"
+				role="alertdialog"
+				class="pg-dlg pg-ask"
+				aria-labelledby="pg-ask-title"
+				aria-describedby="pg-ask-body"
+			>
+				<DialogHeader>
+					<DialogTitle id="pg-ask-title">{ask()?.title}</DialogTitle>
+					<DialogDescription id="pg-ask-body">{ask()?.body}</DialogDescription>
+				</DialogHeader>
+				<DialogFooter>
+					<button class="zui-button zui-button-variant-outline" type="button" onClick={() => setAsk(null)}>
+						Keep playing
+					</button>
+					<button
+						class="zui-button zui-button-color-destructive"
+						type="button"
+						onClick={() => {
+							const run = ask()?.run
+							setAsk(null)
+							run?.()
+						}}
+					>
+						Leave round
+					</button>
+				</DialogFooter>
+			</Dialog>
 		</div>
 	)
 }

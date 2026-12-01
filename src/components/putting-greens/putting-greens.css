@@ -212,56 +212,26 @@
 	pointer-events: none;
 }
 
-/* Menu and end-of-round sheet: bottom sheet on phones, side panel on wide screens. */
-.pg-sheet-backdrop {
-	position: absolute;
-	inset: 0;
-	background: color-mix(in oklab, black 35%, transparent);
-}
-.pg-sheet {
-	position: absolute;
-	inset-inline: 0;
-	bottom: 0;
-	max-height: 85%;
-	overflow-y: auto;
-	overscroll-behavior: contain;
-	padding: var(--space-sm) var(--space-md) max(var(--space-md), env(safe-area-inset-bottom));
-	background: var(--color-background);
-	color: var(--color-text);
-	border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-	box-shadow: var(--shadow-xl);
+/* Dialog content: ZUI owns the dialog itself; these style what goes inside. */
+.pg-dlg {
 	user-select: text;
 	-webkit-user-select: text;
 }
-@media (min-width: 52rem) {
-	.pg-sheet {
-		inset: 0 0 0 auto;
-		max-height: none;
-		width: 26rem;
-		border-radius: 0;
-	}
-	.pg-done {
-		inset: 50% auto auto 50%;
-		translate: -50% -50%;
-		width: 32rem;
-		max-height: 90%;
-		border-radius: var(--radius-lg);
-	}
+.pg-dlg .zui-dialog-title {
+	font-size: var(--step-1);
 }
-.pg-sheet h2 {
+.pg-dlg h2 {
 	font-size: var(--step-0);
 	margin: var(--space-md) 0 var(--space-2xs);
 }
-.pg-sheet-head {
-	display: flex;
-	justify-content: space-between;
-	align-items: center;
+.pg-dlg .zui-dialog-body > h2:first-child {
+	margin-block-start: 0;
 }
-.pg-sheet-head h2 {
-	margin: 0;
-}
-.pg-sheet p {
+.pg-dlg p {
 	margin: var(--space-2xs) 0;
+	font-size: var(--step--1);
+}
+.pg-ask .zui-dialog-description {
 	font-size: var(--step--1);
 }
 .pg-courses {
@@ -472,10 +442,6 @@
 	font-size: var(--step--1);
 	display: grid;
 	gap: var(--space-3xs);
-}
-.pg-help > .zui-button {
-	margin-block-start: var(--space-sm);
-	width: 100%;
 }
 .pg-keys {
 	display: grid;
