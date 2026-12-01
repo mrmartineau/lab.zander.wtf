@@ -14,6 +14,13 @@
 			"binding": "REACTIONS_DB",
 			"database_name": "zander-wtf-reactions",
 			"database_id": "0ba1d963-d7ae-4839-820d-d9657f1a43af"
+		},
+		// Lab-owned: schema in migrations/ here (Putting Greens leaderboard).
+		{
+			"binding": "LAB_DB",
+			"database_name": "lab-zander-wtf",
+			"database_id": "TODO-run-wrangler-d1-create-lab-zander-wtf",
+			"migrations_dir": "migrations"
 		}
 	],
 	"observability": {

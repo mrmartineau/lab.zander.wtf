@@ -10,8 +10,8 @@ export default defineConfig({
   site: 'https://lab.zander.wtf',
   // Both use JSX, so each integration only claims its own files.
   integrations: [
-    react({ exclude: ['**/word-art/**', '**/playground/**', '**/shelf-planner/**'] }),
-    solid({ include: ['**/word-art/**', '**/playground/**', '**/shelf-planner/**'] }),
+    react({ exclude: ['**/word-art/**', '**/playground/**', '**/shelf-planner/**', '**/putting-greens/**'] }),
+    solid({ include: ['**/word-art/**', '**/playground/**', '**/shelf-planner/**', '**/putting-greens/**'] }),
   ],
   adapter: cloudflare(),
   // No Astro sessions here. Without this, the adapter adds a SESSION KV

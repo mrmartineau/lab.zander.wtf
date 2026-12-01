@@ -1,0 +1,502 @@
+/* HUD over a full-bleed 3D green. Panels are frosted so the course shows through. */
+.pg {
+	--pg-glass: color-mix(in oklab, var(--color-background) 78%, transparent);
+	position: relative;
+	height: calc(100dvh - var(--pg-bar, 3.2rem));
+	min-height: 26rem;
+	overflow: hidden;
+	background: var(--color-surface);
+	user-select: none;
+	-webkit-user-select: none;
+}
+/* Full screen: the game fills the display, so drop the lab bar allowance. */
+.pg:fullscreen {
+	height: 100dvh;
+}
+.pg:-webkit-full-screen {
+	height: 100dvh;
+}
+.pg-canvas {
+	position: absolute;
+	inset: 0;
+}
+.pg-muted {
+	color: color-mix(in oklab, var(--color-text) 62%, transparent);
+	font-weight: normal;
+}
+.pg-hud {
+	position: absolute;
+	inset-inline: 0;
+	display: flex;
+	justify-content: space-between;
+	align-items: flex-start;
+	gap: var(--space-xs);
+	padding: var(--space-xs);
+	padding-inline: max(var(--space-xs), env(safe-area-inset-left)) max(var(--space-xs), env(safe-area-inset-right));
+	pointer-events: none;
+}
+.pg-hud > * {
+	pointer-events: auto;
+}
+.pg-hud-top {
+	top: 0;
+}
+.pg-hud-bottom {
+	bottom: 0;
+	align-items: flex-end;
+	padding-block-end: max(var(--space-xs), env(safe-area-inset-bottom));
+}
+.pg-panel {
+	background: var(--pg-glass);
+	backdrop-filter: blur(10px) saturate(1.2);
+	-webkit-backdrop-filter: blur(10px) saturate(1.2);
+	border: var(--border-style) 1px color-mix(in oklab, var(--color-border) 25%, transparent);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-md);
+	color: var(--color-text);
+}
+.pg-info {
+	display: grid;
+	gap: 0.1em;
+	padding: var(--space-2xs) var(--space-xs);
+	text-align: start;
+	font: inherit;
+	font-size: var(--step--1);
+	cursor: pointer;
+	max-width: min(34rem, 70vw);
+}
+.pg-course,
+.pg-info .pg-muted {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.pg-hole {
+	font-size: var(--step-1);
+	line-height: 1.15;
+}
+.pg-score {
+	display: grid;
+	justify-items: end;
+	padding: var(--space-2xs) var(--space-xs);
+	font-size: var(--step--1);
+	text-align: end;
+}
+.pg-big {
+	font-size: var(--step-3);
+	font-weight: 700;
+	line-height: 1;
+	font-variant-numeric: tabular-nums;
+}
+.pg-round {
+	white-space: nowrap;
+}
+.pg-nav,
+.pg-tools {
+	display: flex;
+	align-items: center;
+	gap: var(--space-3xs);
+	padding: var(--space-3xs);
+}
+.pg-nav-label {
+	min-width: 3.2em;
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+	font-weight: 600;
+}
+.pg-nav .zui-button,
+.pg-tools .zui-button {
+	min-height: 44px;
+	min-width: 44px;
+}
+.pg-tools .zui-button {
+	flex-direction: column;
+	gap: 0;
+	font-size: var(--step--2);
+	line-height: 1.1;
+	padding-inline: var(--space-2xs);
+}
+.pg-tools .zui-button i {
+	font-size: var(--step-1);
+}
+.pg-tools .is-on {
+	background: var(--color-accent);
+	color: var(--color-theme);
+}
+
+.pg-power {
+	position: absolute;
+	left: 50%;
+	bottom: calc(5.2rem + env(safe-area-inset-bottom));
+	translate: -50% 0;
+	width: min(18rem, 70vw);
+	height: 2rem;
+	border-radius: var(--radius-full);
+	background: var(--pg-glass);
+	overflow: hidden;
+	display: grid;
+	place-items: center;
+	box-shadow: var(--shadow-md);
+	pointer-events: none;
+}
+.pg-power-bar {
+	position: absolute;
+	inset-block: 0;
+	left: 0;
+	background: linear-gradient(90deg, var(--color-green-400), var(--color-yellow-400), var(--color-red-500));
+	opacity: 0.8;
+}
+.pg-power span {
+	position: relative;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+}
+
+.pg-note {
+	position: absolute;
+	left: 50%;
+	top: 38%;
+	translate: -50% -50%;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--space-xs);
+	padding: var(--space-xs) var(--space-md);
+	border-radius: var(--radius-lg);
+	background: var(--pg-glass);
+	backdrop-filter: blur(10px);
+	-webkit-backdrop-filter: blur(10px);
+	box-shadow: var(--shadow-lg);
+	font-size: var(--step-1);
+	font-weight: 700;
+	text-align: center;
+	max-width: 90%;
+	animation: pg-pop 0.25s var(--ease-out, ease-out);
+}
+.pg-note.is-good {
+	color: var(--color-green-700);
+}
+.pg-note.is-bad {
+	color: var(--color-red-700);
+}
+@media (prefers-color-scheme: dark) {
+	.pg-note.is-good {
+		color: var(--color-green-300);
+	}
+	.pg-note.is-bad {
+		color: var(--color-red-300);
+	}
+}
+@keyframes pg-pop {
+	from {
+		opacity: 0;
+		scale: 0.92;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.pg-note {
+		animation: none;
+	}
+}
+.pg-hint {
+	position: absolute;
+	left: 50%;
+	bottom: calc(5.4rem + env(safe-area-inset-bottom));
+	translate: -50% 0;
+	margin: 0;
+	padding: var(--space-3xs) var(--space-xs);
+	border-radius: var(--radius-full);
+	background: var(--pg-glass);
+	font-size: var(--step--1);
+	white-space: nowrap;
+	pointer-events: none;
+}
+
+/* Menu and end-of-round sheet: bottom sheet on phones, side panel on wide screens. */
+.pg-sheet-backdrop {
+	position: absolute;
+	inset: 0;
+	background: color-mix(in oklab, black 35%, transparent);
+}
+.pg-sheet {
+	position: absolute;
+	inset-inline: 0;
+	bottom: 0;
+	max-height: 85%;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	padding: var(--space-sm) var(--space-md) max(var(--space-md), env(safe-area-inset-bottom));
+	background: var(--color-background);
+	color: var(--color-text);
+	border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+	box-shadow: var(--shadow-xl);
+	user-select: text;
+	-webkit-user-select: text;
+}
+@media (min-width: 52rem) {
+	.pg-sheet {
+		inset: 0 0 0 auto;
+		max-height: none;
+		width: 26rem;
+		border-radius: 0;
+	}
+	.pg-done {
+		inset: 50% auto auto 50%;
+		translate: -50% -50%;
+		width: 32rem;
+		max-height: 90%;
+		border-radius: var(--radius-lg);
+	}
+}
+.pg-sheet h2 {
+	font-size: var(--step-0);
+	margin: var(--space-md) 0 var(--space-2xs);
+}
+.pg-sheet-head {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+}
+.pg-sheet-head h2 {
+	margin: 0;
+}
+.pg-sheet p {
+	margin: var(--space-2xs) 0;
+	font-size: var(--step--1);
+}
+.pg-courses {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: var(--space-2xs);
+}
+.pg-course-btn,
+.pg-hole-btn {
+	font: inherit;
+	color: inherit;
+	background: var(--color-surface);
+	border: var(--border-style) 1px color-mix(in oklab, var(--color-border) 30%, transparent);
+	border-radius: var(--radius-md);
+	cursor: pointer;
+}
+.pg-course-btn {
+	display: grid;
+	gap: 0.15em;
+	padding: var(--space-xs);
+	text-align: start;
+	font-size: var(--step--1);
+}
+.pg-course-btn.is-on,
+.pg-hole-btn.is-on {
+	border-color: var(--color-border);
+	box-shadow: inset 0 0 0 1px var(--color-border);
+}
+.pg-holes {
+	display: grid;
+	grid-template-columns: repeat(9, 1fr);
+	gap: var(--space-3xs);
+}
+.pg-hole-btn {
+	min-height: 44px;
+	font-variant-numeric: tabular-nums;
+}
+.pg-card {
+	display: grid;
+	gap: var(--space-3xs);
+}
+.pg-card-row {
+	display: grid;
+	grid-template-columns: repeat(9, 1fr);
+	gap: var(--space-3xs);
+}
+.pg-card-cell {
+	display: grid;
+	justify-items: center;
+	padding: var(--space-3xs) 0;
+	border-radius: var(--radius-sm);
+	background: var(--color-surface);
+	font-variant-numeric: tabular-nums;
+}
+.pg-card-cell small {
+	font-size: var(--step--2);
+	opacity: 0.6;
+}
+.pg-card-cell.is-good {
+	background: color-mix(in oklab, var(--color-green-400) 35%, var(--color-surface));
+}
+.pg-card-cell.is-bad {
+	background: color-mix(in oklab, var(--color-red-400) 25%, var(--color-surface));
+}
+.pg-card-cell.is-now {
+	box-shadow: inset 0 0 0 2px var(--color-accent);
+}
+.pg-board {
+	margin: 0;
+	padding-inline-start: 1.6em;
+	font-size: var(--step--1);
+}
+.pg-board li {
+	display: flex;
+	gap: var(--space-2xs);
+	padding-block: 0.2em;
+	border-block-end: var(--border-style) 1px color-mix(in oklab, var(--color-border) 12%, transparent);
+}
+.pg-board-name {
+	flex: 1;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.pg-board strong {
+	font-variant-numeric: tabular-nums;
+}
+.pg-submit {
+	display: grid;
+	gap: var(--space-3xs);
+	margin-block: var(--space-sm);
+	font-size: var(--step--1);
+}
+.pg-submit-row {
+	display: flex;
+	gap: var(--space-2xs);
+	flex-wrap: wrap;
+	margin-block-start: var(--space-sm);
+}
+.pg-submit .pg-submit-row {
+	margin: 0;
+}
+.pg-submit-row .zui-input {
+	flex: 1;
+	min-width: 10rem;
+}
+.pg-error {
+	color: var(--color-red-600);
+}
+.pg-credit {
+	margin-block-start: var(--space-md) !important;
+}
+
+@media (max-width: 30rem) {
+	.pg-tools .zui-button span {
+		display: none;
+	}
+	.pg-hud-bottom {
+		gap: var(--space-3xs);
+	}
+	.pg-nav .zui-button,
+	.pg-tools .zui-button {
+		min-width: 36px;
+		padding-inline: 0;
+	}
+	.pg-nav,
+	.pg-tools {
+		gap: 0;
+	}
+	.pg-nav-label {
+		min-width: 2.6em;
+	}
+	.pg-courses {
+		grid-template-columns: 1fr;
+	}
+}
+
+/* Ball marker: a ring round the ball so it is easy to find; yellow while pulling. */
+.pg-target {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: var(--hit);
+	height: var(--hit);
+	margin: calc(var(--hit) / -2) 0 0 calc(var(--hit) / -2);
+	border-radius: 50%;
+	border: 2px dashed color-mix(in oklab, white 70%, transparent);
+	pointer-events: none;
+	transition:
+		scale 0.15s var(--ease-out, ease-out),
+		border-color 0.15s,
+		background-color 0.15s;
+	animation: pg-breathe 2.4s ease-in-out infinite;
+}
+.pg-target[data-state='grab'] {
+	border-style: solid;
+	border-color: var(--color-accent);
+	background: color-mix(in oklab, var(--color-accent) 18%, transparent);
+	scale: 0.85;
+	animation: none;
+}
+@keyframes pg-breathe {
+	50% {
+		scale: 0.9;
+		opacity: 0.7;
+	}
+}
+
+/* Pull line: from where the press started to the pointer, warmer with more power. */
+.pg-pull {
+	--power: 0;
+	position: absolute;
+	top: 0;
+	left: 0;
+	height: 4px;
+	margin-top: -2px;
+	transform-origin: 0 50%;
+	border-radius: var(--radius-full);
+	background: color-mix(in oklab, var(--color-red-500) calc(var(--power) * 100%), var(--color-yellow-300));
+	box-shadow: 0 0 0 1px color-mix(in oklab, black 30%, transparent);
+	pointer-events: none;
+}
+.pg-pull::before {
+	content: '';
+	position: absolute;
+	left: -7px;
+	top: -5px;
+	width: 14px;
+	height: 14px;
+	border-radius: 50%;
+	border: 2px solid white;
+	box-shadow: 0 0 0 1px color-mix(in oklab, black 30%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+	.pg-target {
+		animation: none;
+		transition: none;
+	}
+}
+
+.pg-help h3 {
+	font-size: var(--step--1);
+	margin: var(--space-sm) 0 var(--space-3xs);
+}
+.pg-help ul {
+	margin: 0;
+	padding-inline-start: 1.2em;
+	font-size: var(--step--1);
+	display: grid;
+	gap: var(--space-3xs);
+}
+.pg-help > .zui-button {
+	margin-block-start: var(--space-sm);
+	width: 100%;
+}
+.pg-keys {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	gap: var(--space-3xs) var(--space-sm);
+	margin: 0;
+	font-size: var(--step--1);
+}
+.pg-keys dt {
+	font-weight: 600;
+	white-space: nowrap;
+}
+.pg-keys dd {
+	margin: 0;
+}
+.pg-keys kbd {
+	display: inline-block;
+	min-width: 1.6em;
+	padding: 0 0.35em;
+	border: var(--border-style) 1px color-mix(in oklab, var(--color-border) 40%, transparent);
+	border-radius: var(--radius-sm);
+	font-family: var(--font-code);
+	text-align: center;
+}

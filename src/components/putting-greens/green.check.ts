@@ -1,0 +1,50 @@
+// Run: node --experimental-strip-types src/components/putting-greens/green.check.ts
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { type Ball, type CourseData, makeSurface, placeHole, rng, signedDist, simulate, speedFor, stimpDecel } from './green.ts'
+
+const { courses } = JSON.parse(readFileSync(new URL('./greens.json', import.meta.url), 'utf8')) as { courses: CourseData[] }
+assert.equal(courses.length, 4)
+for (const c of courses) assert.deepEqual(c.holes.map((h) => h.n), Array.from({ length: 18 }, (_, i) => i + 1), c.id)
+
+// Ball and pin are on the green, and the ball is (near enough) the farthest spot from the pin.
+for (const c of courses)
+	for (const h of c.holes) {
+		const { pin, ball, distance } = placeHole(h.outline, rng(h.n))
+		assert.ok(signedDist(pin, h.outline) < 0 && signedDist(ball, h.outline) < 0, `${c.id} ${h.n} on green`)
+		for (const p of h.outline) assert.ok(Math.hypot(p[0] - pin[0], p[1] - pin[1]) < distance + 2.5, `${c.id} ${h.n} farthest`)
+	}
+
+// Flat green: a ball at stimpmeter speed rolls the stimp distance.
+const hole = courses[0].holes[0]
+const flat = makeSurface('x', hole, 13, true)
+const start = placeHole(hole.outline, rng(1))
+assert.ok(Math.abs(stimpDecel(13) - 0.42) < 0.01)
+{
+	const b: Ball = { x: -5, y: 0, vx: 1.83, vy: 0 }
+	assert.equal(simulate(b, flat, [100, 100]), 'stopped')
+	const rolled = b.x + 5
+	assert.ok(Math.abs(rolled - 13 * 0.3048) < 0.2, `stimp roll ${rolled}`)
+}
+// speedFor matches: a ball hit for 3 m stops about 3 m away.
+{
+	const b: Ball = { x: 0, y: 0, vx: speedFor(flat, 3), vy: 0 }
+	simulate(b, flat, [100, 100])
+	assert.ok(Math.abs(b.x - 3) < 0.1, `speedFor ${b.x}`)
+}
+// Cup: a slow ball dead at it drops; a fast one does not.
+{
+	const pin = start.pin
+	const slow: Ball = { x: pin[0] - 1, y: pin[1], vx: speedFor(flat, 1.3), vy: 0 }
+	assert.equal(simulate(slow, flat, pin), 'holed')
+	const fast: Ball = { x: pin[0] - 1, y: pin[1] + 0.03, vx: speedFor(flat, 8), vy: 0 }
+	assert.notEqual(simulate(fast, flat, pin), 'holed')
+}
+// Sloped greens: a ball left on the green settles and never runs forever.
+for (const h of courses[1].holes) {
+	const s = makeSurface('aronimink', h, 12)
+	const { ball } = placeHole(h.outline, rng(7))
+	const b: Ball = { x: ball[0], y: ball[1], vx: 0, vy: 0 }
+	assert.notEqual(simulate(b, s, [1e3, 1e3]), 'rolling', `hole ${h.n} settles`)
+}
+console.log('green.check ok')
