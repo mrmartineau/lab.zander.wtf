@@ -52,7 +52,7 @@ for (const h of courses[1].holes) {
 	const g = { x0: 0, y0: 0, step: 2, w: 2, h: 2, z: [0, 100, 200, 300] }
 	assert.ok(Math.abs(sampleGrid(g, 1, 1) - 1.5) < 1e-9, 'bilinear centre')
 	assert.ok(Math.abs(sampleGrid(g, 9, -9) - 1) < 1e-3, 'clamped corner')
-	for (const c of courses.filter((c) => c.id !== 'birkdale')) {
+	for (const c of courses) {
 		const lidar = JSON.parse(readFileSync(new URL(`./lidar/${c.id}.json`, import.meta.url), 'utf8')).holes
 		for (const h of c.holes) {
 			h.lidar = lidar[h.n]

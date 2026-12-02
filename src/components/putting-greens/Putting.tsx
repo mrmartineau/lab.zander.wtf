@@ -10,8 +10,8 @@ const COURSES = (data as unknown as { courses: CourseData[] }).courses
 // Surveyed heights per course, loaded when the course is first played.
 type Lidar = { holes: Record<string, HoleData['lidar']> }
 const LIDAR = import.meta.glob<Lidar>('./lidar/*.json', { import: 'default' })
-const lidarDone = new Set<string>()
-const SURVEYED = Object.fromEntries(Object.keys(LIDAR).map((k) => [k.slice(8, -5), true]))
+// Per course: the pending load, or true once the heights are in.
+const lidarState = new Map<string, Promise<void> | true>()
 async function loadLidar(c: CourseData) {
 	const load = LIDAR[`./lidar/${c.id}.json`]
 	try {
@@ -22,7 +22,7 @@ async function loadLidar(c: CourseData) {
 	} catch {
 		// Keep the generated contours if the file fails to load.
 	}
-	lidarDone.add(c.id)
+	lidarState.set(c.id, true)
 }
 const TOUCH = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
 const MAX_PUTTS = 8 // a hole is picked up at this many
@@ -136,8 +136,13 @@ export default function Putting() {
 	function setUp() {
 		if (!scene) return
 		const c = course()
-		if (!lidarDone.has(c.id)) {
-			loadLidar(c).then(() => course() === c && setUp())
+		if (lidarState.get(c.id) !== true) {
+			// Nothing on the old hole counts while the heights load.
+			scene.lock()
+			setPutts(0)
+			setHoled(false)
+			setRolling(false)
+			if (!lidarState.has(c.id)) lidarState.set(c.id, loadLidar(c).then(() => course() === c && setUp()))
 			return
 		}
 		const h = hole()
@@ -533,7 +538,7 @@ export default function Putting() {
 						</dl>
 					</Show>
 					<p class="pg-muted">
-						Green shapes, bunkers and trees are real. The slopes come from LiDAR surveys, except at Royal Birkdale, where they're made up for now.
+						Green shapes, bunkers and trees are real. The slopes come from LiDAR surveys.
 					</p>
 				</DialogBody>
 				<DialogFooter>
@@ -584,12 +589,12 @@ export default function Putting() {
 					<Board />
 					<p class="pg-credit pg-muted">
 						Green shapes, bunkers and trees © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors.{' '}
-						{course().id in SURVEYED ? (
+						{course().id === 'birkdale' ? (
+							<>Slopes contain Environment Agency information © Environment Agency and/or database right.</>
+						) : (
 							<>
 								Slopes from <a href="https://www.usgs.gov/3d-elevation-program" target="_blank" rel="noopener">USGS 3DEP</a> LiDAR.
 							</>
-						) : (
-							'Slopes are made up.'
 						)}
 					</p>
 				</DialogBody>

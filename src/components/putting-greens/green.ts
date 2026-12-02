@@ -20,7 +20,7 @@ export interface HoleData {
 	greens: Poly[]
 	trees: Pt[]
 	/** The green's centre, [lat, lon]: the origin of these local metres. */
-	at?: Pt
+	at?: [lat: number, lon: number]
 	/** Surveyed heights, added at run time from lidar/<course>.json. */
 	lidar?: { fine: Grid; coarse: Grid }
 }
