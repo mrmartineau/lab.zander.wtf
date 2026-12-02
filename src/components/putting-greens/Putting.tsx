@@ -438,7 +438,7 @@ export default function Putting() {
 						<i class="ph ph-arrow-line-down" aria-hidden="true" />
 						<span>Top</span>
 					</button>
-					<button class="zui-button zui-button-variant-ghost" type="button" onClick={() => scene?.recenter()} title="Recenter on the ball (R)">
+					<button class="zui-button zui-button-variant-ghost" type="button" onClick={() => (top() ? toggleTop() : scene?.recenter())} title="Recenter on the ball (R)">
 						<i class="ph ph-crosshair" aria-hidden="true" />
 						<span>Recenter</span>
 					</button>

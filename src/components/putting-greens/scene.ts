@@ -728,18 +728,27 @@ export class GreenScene {
 		this.wake()
 	}
 
-	/** The point on the ground plane (at the view target's height) under a screen position, or null. */
+	/** The terrain point under a screen position, or null. Re-aims the plane at the terrain height twice to follow slopes. */
 	private groundAt(sx: number, sy: number): THREE.Vector3 | null {
 		const r = this.renderer.domElement.getBoundingClientRect()
 		const ndc = new THREE.Vector2(((sx - r.left) / r.width) * 2 - 1, -((sy - r.top) / r.height) * 2 + 1)
 		const ray = new THREE.Raycaster()
 		this.camera.updateMatrixWorld()
 		ray.setFromCamera(ndc, this.camera)
-		return ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -this.view.target.y), new THREE.Vector3())
+		const lim = WORLD / 2 - 0.01
+		let h = this.view.target.y
+		const hit = new THREE.Vector3()
+		for (let i = 0; i < 3; i++) {
+			if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -h), hit)) return null
+			h = this.surface.height(THREE.MathUtils.clamp(hit.x, -lim, lim), THREE.MathUtils.clamp(-hit.z, -lim, lim))
+		}
+		return hit
 	}
 
 	/** Pin the ground point `p`, which was under the fingers, back under the fingers at `m`. */
 	private holdGround(p: THREE.Vector3 | null, m: { x: number; y: number }) {
+		// Terrain may still be loading.
+		if (!this.surface) return
 		this.applyCamera()
 		const q = p && this.groundAt(m.x, m.y)
 		if (!p || !q) return
@@ -748,6 +757,8 @@ export class GreenScene {
 		t.x = THREE.MathUtils.clamp(t.x + p.x - q.x, -lim, lim)
 		t.z = THREE.MathUtils.clamp(t.z + p.z - q.z, -lim, lim)
 		t.y = this.surface.height(t.x, -t.z)
+		// Keep the camera in step, so the next touch move starts from the new view.
+		this.applyCamera()
 	}
 
 	/** Back behind the ball, looking at the pin. */
@@ -915,7 +926,7 @@ export class GreenScene {
 				dAng = Math.atan2(Math.sin(dAng), Math.cos(dAng))
 				ang0 = ang
 				// Zoom, pan and twist about the fingers: the ground under them stays under them.
-				const p = this.groundAt(mid0.x, mid0.y)
+				const p = this.surface ? this.groundAt(mid0.x, mid0.y) : null
 				this.view.dist = THREE.MathUtils.clamp((dist0 * pinch0) / Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)), 1.2, 140)
 				this.view.yaw -= dAng
 				this.holdGround(p, m)
