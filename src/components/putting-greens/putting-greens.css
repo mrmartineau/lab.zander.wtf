@@ -126,35 +126,39 @@
 
 .pg-power {
 	position: absolute;
-	left: 50%;
-	bottom: calc(5.2rem + env(safe-area-inset-bottom));
-	translate: -50% 0;
-	width: min(18rem, 70vw);
-	height: 2rem;
-	border-radius: var(--radius-full);
-	background: var(--pg-glass);
+	top: 50%;
+	left: max(var(--space-xs), env(safe-area-inset-left));
+	translate: 0 -50%;
+	width: 2rem;
+	height: min(18rem, 50dvh);
 	overflow: hidden;
 	display: grid;
 	place-items: center;
-	box-shadow: var(--shadow-md);
 	pointer-events: none;
+}
+/* Opposite the hand: a pull that starts on the left puts the bar on the right. */
+.pg-power.is-right {
+	left: auto;
+	right: max(var(--space-xs), env(safe-area-inset-right));
 }
 .pg-power-bar {
 	position: absolute;
-	inset-block: 0;
-	left: 0;
-	background: linear-gradient(90deg, var(--color-green-400), var(--color-yellow-400), var(--color-red-500));
+	inset-inline: 0;
+	bottom: 0;
+	background: linear-gradient(0deg, var(--color-green-400), var(--color-yellow-400), var(--color-red-500));
 	opacity: 0.8;
 }
 .pg-power-pin {
 	position: absolute;
-	inset-block: 0;
-	width: 2px;
-	translate: -50% 0;
+	inset-inline: 0;
+	height: 2px;
+	translate: 0 50%;
 	background: var(--color-text);
 }
 .pg-power span {
 	position: relative;
+	writing-mode: vertical-rl;
+	rotate: 180deg;
 	font-weight: 700;
 	font-variant-numeric: tabular-nums;
 }

@@ -53,8 +53,11 @@ export interface SceneEvents {
 	onStroke(): void
 	/** The ball finished rolling. */
 	onRest(state: Exclude<Roll, 'rolling'>, ball: Pt): void
-	/** While aiming: the flat-green roll the current pull would give, or null. */
-	onAim(metres: number | null): void
+	/**
+	 * While aiming: the flat-green roll the current pull would give, or null.
+	 * `left` is true when the pull started on the left half of the screen.
+	 */
+	onAim(metres: number | null, left?: boolean): void
 }
 
 interface Orbit {
@@ -882,7 +885,7 @@ export class GreenScene {
 				const d = power ** 1.6 * max
 				aim = { vx: ux, vy: uy, d }
 				this.drawAim(ux, uy, Math.min(d, 6))
-				this.events.onAim(d)
+				this.events.onAim(d, start.x - r.left < r.width / 2)
 			}
 		}
 		// Arrow keys move the camera mid-pull; the aim follows the camera.

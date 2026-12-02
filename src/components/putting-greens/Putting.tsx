@@ -74,6 +74,7 @@ export default function Putting() {
 	const [holed, setHoled] = createSignal(false)
 	const [rolling, setRolling] = createSignal(false)
 	const [aim, setAim] = createSignal<number | null>(null)
+	const [aimLeft, setAimLeft] = createSignal(false)
 	const [toPin, setToPin] = createSignal(0)
 	const [note, setNote] = createSignal<Note>(null)
 	const [top, setTop] = createSignal(false)
@@ -208,7 +209,10 @@ export default function Putting() {
 				setRolling(true)
 				setNote(null)
 			},
-			onAim: setAim,
+			onAim: (m, left) => {
+				setAim(m)
+				if (left != null) setAimLeft(left)
+			},
 			onRest: (state, at) => {
 				setRolling(false)
 				const n = putts()
@@ -405,9 +409,9 @@ export default function Putting() {
 			</div>
 
 			<Show when={aim() != null}>
-				<div class="pg-power" aria-hidden="true">
-					<div class="pg-power-bar" style={{ width: `${Math.min(100, (aim()! / Math.max(20, toPin() * 1.6)) * 100)}%` }} />
-					<div class="pg-power-pin" style={{ left: `${Math.min(100, (toPin() / Math.max(20, toPin() * 1.6)) * 100)}%` }} />
+				<div class="pg-power pg-panel" classList={{ 'is-right': aimLeft() }} aria-hidden="true">
+					<div class="pg-power-bar" style={{ height: `${Math.min(100, (aim()! / Math.max(20, toPin() * 1.6)) * 100)}%` }} />
+					<div class="pg-power-pin" style={{ bottom: `${Math.min(100, (toPin() / Math.max(20, toPin() * 1.6)) * 100)}%` }} />
 					<span>{fmtM(aim()!)} m</span>
 				</div>
 			</Show>
