@@ -1,0 +1,641 @@
+/** @jsxImportSource solid-js */
+import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js'
+import data from './greens.json'
+import { type CourseData, type Pt, hash, placeHole, rng } from './green'
+import { Dialog, DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@mrmartineau/zui/solid'
+import { GreenScene } from './scene'
+import './putting-greens.css'
+
+const COURSES = (data as unknown as { courses: CourseData[] }).courses
+const TOUCH = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
+const MAX_PUTTS = 8 // a hole is picked up at this many
+const HOLES = 18
+type Mode = 'round' | 'free'
+type Note = { text: string; tone: 'good' | 'bad' | 'info'; next?: boolean } | null
+type Score = { name: string; putts: number; country: string | null; at: number }
+
+const store = {
+	get: (k: string) => {
+		try {
+			return localStorage.getItem(k)
+		} catch {
+			return null
+		}
+	},
+	set: (k: string, v: string) => {
+		try {
+			localStorage.setItem(k, v)
+		} catch {}
+	},
+}
+
+function visitorId() {
+	let v = store.get('reactions-visitor')
+	if (!v) {
+		v = crypto.randomUUID()
+		store.set('reactions-visitor', v)
+	}
+	return v
+}
+
+const fmtM = (m: number) => (m < 10 ? m.toFixed(1) : Math.round(m).toString())
+
+export default function Putting() {
+	let host!: HTMLDivElement
+	let root!: HTMLDivElement
+	let scene: GreenScene | undefined
+	const savedCourse = COURSES.findIndex((c) => c.id === store.get('putting-course'))
+	const [courseIdx, setCourseIdx] = createSignal(Math.max(0, savedCourse))
+	const [holeIdx, setHoleIdx] = createSignal(0)
+	const [mode, setMode] = createSignal<Mode>('round')
+	const [putts, setPutts] = createSignal(0)
+	const [card, setCard] = createSignal<(number | null)[]>(Array(HOLES).fill(null))
+	const [roundSeed, setRoundSeed] = createSignal(Math.floor(Math.random() * 1e9))
+	const [holed, setHoled] = createSignal(false)
+	const [rolling, setRolling] = createSignal(false)
+	const [aim, setAim] = createSignal<number | null>(null)
+	const [toPin, setToPin] = createSignal(0)
+	const [note, setNote] = createSignal<Note>(null)
+	const [top, setTop] = createSignal(false)
+	const [slopeOn, setSlopeOn] = createSignal(false)
+	const [menu, setMenu] = createSignal(false)
+	// iPhone Safari can't put a page element full screen, so the button hides there.
+	const doc = document as Document & { webkitFullscreenEnabled?: boolean; webkitFullscreenElement?: Element; webkitExitFullscreen?: () => void }
+	const canFull = Boolean(doc.fullscreenEnabled || doc.webkitFullscreenEnabled)
+	const [full, setFull] = createSignal(false)
+	const toggleFull = () => {
+		const el = root as HTMLElement & { webkitRequestFullscreen?: () => void }
+		if (doc.fullscreenElement || doc.webkitFullscreenElement) (doc.exitFullscreen?.bind(doc) ?? doc.webkitExitFullscreen?.bind(doc))?.()
+		else (el.requestFullscreen?.bind(el) ?? el.webkitRequestFullscreen?.bind(el))?.()
+	}
+	// The rules open by themselves on a first visit.
+	const [help, setHelp] = createSignal(!store.get('putting-help-seen'))
+	const closeHelp = () => {
+		setHelp(false)
+		store.set('putting-help-seen', '1')
+	}
+	const [finished, setFinished] = createSignal(false)
+	// The scorecard dialog can be closed and opened again; the round stays finished.
+	const [doneOpen, setDoneOpen] = createSignal(false)
+	// Dialogs slide in from the right on wide screens and up from the bottom on phones.
+	const wide = matchMedia('(min-width: 52rem)')
+	const [side, setSide] = createSignal<'right' | 'bottom'>(wide.matches ? 'right' : 'bottom')
+	const onWide = () => setSide(wide.matches ? 'right' : 'bottom')
+	wide.addEventListener('change', onWide)
+	onCleanup(() => wide.removeEventListener('change', onWide))
+	// A question to answer before something throws away a round.
+	const [ask, setAsk] = createSignal<{ title: string; body: string; run: () => void } | null>(null)
+	const [board, setBoard] = createSignal<Score[] | null>(null)
+	const [boardError, setBoardError] = createSignal(false)
+	const [name, setName] = createSignal(store.get('putting-name') ?? '')
+	const [submitted, setSubmitted] = createSignal<'idle' | 'sending' | 'done' | 'error'>('idle')
+	let lastSpot: Pt = [0, 0]
+	let noteTimer = 0
+
+	const course = createMemo(() => COURSES[courseIdx()])
+	const hole = createMemo(() => course().holes[holeIdx()])
+	const total = createMemo(() => card().reduce<number>((s, n) => s + (n ?? 0), 0))
+	const played = createMemo(() => card().filter((n) => n != null).length)
+	// Putting par: two putts a hole.
+	const toPar = createMemo(() => total() - played() * 2)
+	const canMove = () => mode() === 'free' || holed()
+	// A round with holes played, or a finished one not yet on the leaderboard.
+	const atRisk = () => mode() === 'round' && ((played() > 0 && !finished()) || (finished() && submitted() !== 'done'))
+	const guard = (run: () => void) => {
+		if (!atRisk()) return run()
+		setAsk(
+			finished()
+				? { title: 'Leave without saving your score?', body: `Your round of ${total()} on ${course().name} isn't on the leaderboard yet.`, run }
+				: { title: 'Leave this round?', body: `You've played ${played()} of ${HOLES} holes on ${course().name}. They won't count.`, run },
+		)
+	}
+
+	const flash = (n: Note, ms = 2200) => {
+		clearTimeout(noteTimer)
+		setNote(n)
+		if (n && !n.next) noteTimer = window.setTimeout(() => setNote(null), ms)
+	}
+
+	function setUp() {
+		if (!scene) return
+		const c = course()
+		const h = hole()
+		scene.load(c, h)
+		const seed = mode() === 'round' ? hash(`${roundSeed()}-${c.id}-${h.n}`) : Math.floor(Math.random() * 1e9)
+		const { pin, ball, distance } = placeHole(h.outline, rng(seed))
+		scene.place(pin, ball)
+		lastSpot = ball
+		setPutts(0)
+		setHoled(false)
+		setRolling(false)
+		setToPin(distance)
+		flash({ text: `Hole ${h.n}${h.name ? ` · ${h.name}` : ''} — ${fmtM(distance)} m`, tone: 'info' }, 2600)
+	}
+
+	function newRound(idx = courseIdx()) {
+		setCourseIdx(idx)
+		store.set('putting-course', COURSES[idx].id)
+		setMode('round')
+		setCard(Array(HOLES).fill(null))
+		setRoundSeed(Math.floor(Math.random() * 1e9))
+		setFinished(false)
+		setDoneOpen(false)
+		setSubmitted('idle')
+		setHoleIdx(0)
+		setUp()
+	}
+
+	function goHole(i: number) {
+		if (i < 0 || i >= HOLES) return
+		if (mode() === 'round') {
+			if (!holed() || i !== holeIdx() + 1) return
+		}
+		setHoleIdx(i)
+		setUp()
+	}
+
+	function record(n: number) {
+		setHoled(true)
+		if (mode() !== 'round') return
+		setCard((c) => c.map((v, i) => (i === holeIdx() ? n : v)))
+		if (holeIdx() === HOLES - 1) {
+			setFinished(true)
+			setDoneOpen(true)
+			loadBoard()
+		}
+	}
+
+	onMount(() => {
+		scene = new GreenScene(host, {
+			onStroke: () => {
+				setPutts((p) => p + 1)
+				setRolling(true)
+				setNote(null)
+			},
+			onAim: setAim,
+			onRest: (state, at) => {
+				setRolling(false)
+				const n = putts()
+				if (state === 'holed') {
+					const words = ['', 'One putt!', 'Two putts', 'Three putts', 'Four putts']
+					flash({ text: words[n] ?? `${n} putts`, tone: n <= 2 ? 'good' : 'info', next: true })
+					record(n)
+					return
+				}
+				if (state === 'lost') {
+					// Penalty: one more on the card, replay from where it was struck.
+					setPutts((p) => p + 1)
+					scene!.setBall(lastSpot)
+					flash({ text: scene!.lieAt(at) === 'water' ? 'In the water. +1, replay' : 'Off the green. +1, replay', tone: 'bad' })
+				} else {
+					lastSpot = at
+					const lie = scene!.lieAt(at)
+					if (lie === 'bunker') flash({ text: 'In the bunker', tone: 'bad' })
+					else if (lie !== 'green') flash({ text: `On the ${lie}`, tone: 'info' })
+				}
+				const [px, py] = scene!.pinPos
+				const [x, y] = state === 'lost' ? lastSpot : at
+				setToPin(Math.hypot(x - px, y - py))
+				if (putts() >= MAX_PUTTS) {
+					scene!.lock()
+					flash({ text: `Picked up: ${MAX_PUTTS}`, tone: 'bad', next: true })
+					record(MAX_PUTTS)
+				}
+			},
+		})
+		setUp()
+
+		const key = (e: KeyboardEvent) => {
+			// Open dialogs keep their own keys; Escape closes them natively.
+			if ((e.target as HTMLElement).closest('input, select, textarea') || document.querySelector('dialog[open]')) return
+			if (e.key === '[') goHole(holeIdx() - 1)
+			else if (e.key === ']' || (e.key === 'Enter' && holed())) next()
+			else if (e.key === 't' || e.key === 'T') toggleTop()
+			else if (e.key === 'g' || e.key === 'G') toggleSlope()
+			else if ((e.key === 'n' || e.key === 'N') && mode() === 'free') setUp()
+			else if (e.key === '?' || e.key === 'h' || e.key === 'H') setHelp(!help())
+			else if ((e.key === 'f' || e.key === 'F') && canFull) toggleFull()
+		}
+		addEventListener('keydown', key)
+		const fs = () => setFull(Boolean(doc.fullscreenElement || doc.webkitFullscreenElement))
+		document.addEventListener('fullscreenchange', fs)
+		document.addEventListener('webkitfullscreenchange', fs)
+		onCleanup(() => {
+			removeEventListener('keydown', key)
+			document.removeEventListener('fullscreenchange', fs)
+			document.removeEventListener('webkitfullscreenchange', fs)
+		})
+	})
+	onCleanup(() => scene?.dispose())
+
+	const toggleTop = () => {
+		setTop(!top())
+		scene?.setTop(top())
+	}
+	const toggleSlope = () => {
+		setSlopeOn(!slopeOn())
+		scene?.setSlope(slopeOn())
+	}
+	const next = () => {
+		if (finished()) return
+		if (holeIdx() < HOLES - 1) goHole(holeIdx() + 1)
+		else if (mode() === 'free') {
+			setHoleIdx(0)
+			setUp()
+		}
+	}
+
+	// --- leaderboard ---------------------------------------------------------
+	async function loadBoard() {
+		const id = course().id
+		setBoard(null)
+		setBoardError(false)
+		try {
+			const r = await fetch(`/api/putting-scores?course=${id}`)
+			if (!r.ok) throw new Error()
+			const { scores } = (await r.json()) as { scores: Score[] }
+			if (id === course().id) setBoard(scores)
+		} catch {
+			if (id !== course().id) return
+			setBoard([])
+			setBoardError(true)
+		}
+	}
+	createEffect(on(menu, (open) => open && loadBoard()))
+
+	async function submit(e: SubmitEvent) {
+		e.preventDefault()
+		const n = name().trim()
+		if (!n) return
+		store.set('putting-name', n)
+		setSubmitted('sending')
+		const id = course().id
+		try {
+			const r = await fetch('/api/putting-scores', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ course: id, name: n, holes: card(), visitor: visitorId() }),
+			})
+			if (!r.ok) throw new Error()
+			const { scores } = (await r.json()) as { scores: Score[] }
+			// A new round started while this was in flight: leave it alone.
+			if (id !== course().id) return
+			setBoard(scores)
+			setBoardError(false)
+			setSubmitted('done')
+		} catch {
+			setSubmitted('error')
+		}
+	}
+
+	const Board = () => (
+		<Show when={!boardError()} fallback={<p class="pg-error">Couldn't load the scores. Try again later.</p>}>
+			<Show when={board()} fallback={<p class="pg-muted">Loading scores…</p>}>
+				<Show when={board()!.length} fallback={<p class="pg-muted">No rounds yet. Be the first.</p>}>
+					<ol class="pg-board">
+						<For each={board()}>
+							{(s) => (
+								<li>
+									<span class="pg-board-name">{s.name}</span>
+									<span class="pg-muted">{s.country ?? ''}</span>
+									<strong>{s.putts}</strong>
+								</li>
+							)}
+						</For>
+					</ol>
+				</Show>
+			</Show>
+		</Show>
+	)
+
+	const Card = () => (
+		<div class="pg-card" role="table" aria-label="Scorecard">
+			<For each={[0, 9]}>
+				{(start) => (
+					<div class="pg-card-row" role="row">
+						<For each={card().slice(start, start + 9)}>
+							{(n, i) => (
+								<div role="cell" class="pg-card-cell" classList={{ 'is-good': n != null && n < 2, 'is-bad': n != null && n > 2, 'is-now': start + i() === holeIdx() && mode() === 'round' }}>
+									<small>{start + i() + 1}</small>
+									<span>{n ?? '·'}</span>
+								</div>
+							)}
+						</For>
+					</div>
+				)}
+			</For>
+		</div>
+	)
+
+	return (
+		<div class="pg" ref={root}>
+			<div class="pg-canvas" ref={host} />
+
+			<div class="pg-hud pg-hud-top">
+				<button class="pg-panel pg-info" type="button" onClick={() => setMenu(true)} aria-label="Courses, holes and leaderboard">
+					<span class="pg-course">
+						{course().name} <span class="pg-muted">· {course().major}</span>
+					</span>
+					<strong class="pg-hole">
+						Hole {hole().n}
+						<Show when={hole().name}> · {hole().name}</Show>
+					</strong>
+					<span class="pg-muted">
+						Par {hole().par ?? '–'} · {fmtM(toPin())} m to the pin · stimp {course().stimp}
+					</span>
+				</button>
+				<div class="pg-panel pg-score" aria-live="polite">
+					<span class="pg-big">{putts()}</span>
+					<span class="pg-muted">{putts() === 1 ? 'putt' : 'putts'}</span>
+					<Show when={mode() === 'round'}>
+						<span class="pg-round">
+							Round {total()} <span class="pg-muted">({toPar() > 0 ? `+${toPar()}` : toPar() || 'E'})</span>
+						</span>
+					</Show>
+					<Show when={mode() === 'free'}>
+						<span class="pg-round pg-muted">Free play</span>
+					</Show>
+					<Show when={finished() && !doneOpen()}>
+						<button class="zui-button zui-button-size-xs zui-button-color-accent" type="button" onClick={() => setDoneOpen(true)}>
+							Scorecard
+						</button>
+					</Show>
+				</div>
+			</div>
+
+			<Show when={aim() != null}>
+				<div class="pg-power" aria-hidden="true">
+					<div class="pg-power-bar" style={{ width: `${Math.min(100, (aim()! / Math.max(20, toPin() * 1.6)) * 100)}%` }} />
+					<span>{fmtM(aim()!)} m</span>
+				</div>
+			</Show>
+
+			<Show when={note()}>
+				<div class="pg-note" classList={{ [`is-${note()!.tone}`]: true }} role="status">
+					<span>{note()!.text}</span>
+					<Show when={note()!.next && !finished()}>
+						<button class="zui-button zui-button-color-accent zui-button-size-sm" type="button" onClick={next}>
+							Next hole <i class="ph ph-arrow-right" aria-hidden="true" />
+						</button>
+					</Show>
+				</div>
+			</Show>
+
+			<Show when={putts() === 0 && !rolling() && !note() && aim() == null}>
+				<p class="pg-hint">{TOUCH ? 'Drag anywhere and pull back to putt · two fingers to look around' : 'Drag anywhere and pull back to putt · right-drag to look around'}</p>
+			</Show>
+
+			<div class="pg-hud pg-hud-bottom">
+				<div class="pg-panel pg-nav">
+					<button class="zui-button zui-button-variant-ghost zui-button-icon" type="button" disabled={!canMove() || holeIdx() === 0 || mode() === 'round'} onClick={() => goHole(holeIdx() - 1)} aria-label="Previous hole">
+						<i class="ph ph-caret-left" aria-hidden="true" />
+					</button>
+					<span class="pg-nav-label">
+						{hole().n}/{HOLES}
+					</span>
+					<button class="zui-button zui-button-variant-ghost zui-button-icon" type="button" disabled={!canMove() || (mode() === 'round' && holeIdx() === HOLES - 1)} onClick={next} aria-label="Next hole">
+						<i class="ph ph-caret-right" aria-hidden="true" />
+					</button>
+				</div>
+				<div class="pg-panel pg-tools">
+					<button class="zui-button zui-button-variant-ghost" classList={{ 'is-on': top() }} type="button" onClick={toggleTop} aria-pressed={top()} title="Top view (T)">
+						<i class="ph ph-arrow-line-down" aria-hidden="true" />
+						<span>Top</span>
+					</button>
+					<button class="zui-button zui-button-variant-ghost" classList={{ 'is-on': slopeOn() }} type="button" onClick={toggleSlope} aria-pressed={slopeOn()} title="Slope arrows (G)">
+						<i class="ph ph-arrows-down-up" aria-hidden="true" />
+						<span>Slope</span>
+					</button>
+					<Show when={mode() === 'free'}>
+						<button class="zui-button zui-button-variant-ghost" type="button" onClick={setUp} title="New pin and ball (N)">
+							<i class="ph ph-shuffle" aria-hidden="true" />
+							<span>New</span>
+						</button>
+					</Show>
+					<Show when={canFull}>
+						<button class="zui-button zui-button-variant-ghost" type="button" onClick={toggleFull} aria-pressed={full()} title={full() ? 'Exit full screen (F)' : 'Full screen (F)'}>
+							<i class={`ph ${full() ? 'ph-corners-in' : 'ph-corners-out'}`} aria-hidden="true" />
+							<span>{full() ? 'Exit' : 'Full'}</span>
+						</button>
+					</Show>
+					<button class="zui-button zui-button-variant-ghost" type="button" onClick={() => setHelp(true)} title="How to play (?)">
+						<i class="ph ph-question" aria-hidden="true" />
+						<span>Help</span>
+					</button>
+					<button class="zui-button zui-button-variant-ghost" type="button" onClick={() => setMenu(true)} title="Courses and leaderboard">
+						<i class="ph ph-list" aria-hidden="true" />
+						<span>Menu</span>
+					</button>
+				</div>
+			</div>
+
+			<Dialog open={help()} onClose={closeHelp} position={side()} class="pg-dlg pg-help" aria-labelledby="pg-help-title">
+				<DialogHeader>
+					<DialogTitle id="pg-help-title">How to play</DialogTitle>
+					<button class="zui-button zui-button-variant-ghost zui-button-icon zui-dialog-close" type="button" onClick={closeHelp} aria-label="Close">
+						<i class="ph ph-x" aria-hidden="true" />
+					</button>
+				</DialogHeader>
+				<DialogBody>
+					<p>
+						Hole out in as few putts as you can. Each hole starts with the ball as far from the pin as the green allows. Par is two putts
+						a hole, so 36 for a round.
+					</p>
+
+					<h3>Putting</h3>
+					<ul>
+						<li>{TOUCH ? 'Put a finger anywhere' : 'Press the left button anywhere'}, then pull back. The putt goes the opposite way, like a slingshot.</li>
+						<li>The further you pull, the harder you hit. The meter shows how far the ball would roll on a flat green.</li>
+						<li>Let go to putt. {TOUCH ? 'Slide back to where you started' : 'Press Escape or slide back to where you started'} to cancel.</li>
+						<li>Keep putting from where the ball stops until it drops.</li>
+					</ul>
+
+					<h3>Reading the green</h3>
+					<ul>
+						<li>Greens slope, so the ball curves downhill as it slows. Aim above the hole to allow for it.</li>
+						<li>
+							<strong>Slope</strong> shows arrows that point downhill. Longer, warmer arrows are steeper. <strong>Top</strong> shows the
+							whole green from above.
+						</li>
+						<li>Augusta's greens are the fastest, Royal Birkdale's the slowest.</li>
+					</ul>
+
+					<h3>Penalties</h3>
+					<ul>
+						<li>The fringe, rough and bunkers slow the ball hard. You play on from there.</li>
+						<li>In the water, or more than 12 m off the green: one penalty putt, then you replay from the same spot.</li>
+						<li>After 8 putts the ball is picked up and you score 8.</li>
+					</ul>
+
+					<h3>Rounds and free play</h3>
+					<ul>
+						<li>Picking a course in the Menu starts an 18-hole round. Finish it to post your score to the leaderboard.</li>
+						<li>Free play lets you jump to any hole and get a new ball position. Free play scores don't count.</li>
+					</ul>
+
+					<h3>{TOUCH ? 'Looking around' : 'Controls'}</h3>
+					<Show
+						when={!TOUCH}
+						fallback={
+							<ul>
+								<li>Drag with two fingers to look around, and pinch to zoom.</li>
+							</ul>
+						}
+					>
+						<dl class="pg-keys">
+							<dt>Right-drag</dt>
+							<dd>Look around</dd>
+							<dt>Scroll</dt>
+							<dd>Zoom</dd>
+							<dt><kbd>←</kbd> <kbd>→</kbd></dt>
+							<dd>Walk round the putt</dd>
+							<dt><kbd>↑</kbd> <kbd>↓</kbd></dt>
+							<dd>Walk in and out</dd>
+							<dt><kbd>Shift</kbd> + <kbd>↑</kbd> <kbd>↓</kbd></dt>
+							<dd>Raise and lower the view</dd>
+							<dt><kbd>R</kbd></dt>
+							<dd>Back behind the ball</dd>
+							<dt><kbd>T</kbd></dt>
+							<dd>Top view</dd>
+							<dt><kbd>G</kbd></dt>
+							<dd>Slope arrows</dd>
+							<dt><kbd>[</kbd> <kbd>]</kbd></dt>
+							<dd>Previous and next hole</dd>
+							<dt><kbd>Enter</kbd></dt>
+							<dd>Next hole after holing out</dd>
+							<dt><kbd>N</kbd></dt>
+							<dd>New ball position (free play)</dd>
+							<dt><kbd>F</kbd></dt>
+							<dd>Full screen</dd>
+							<dt><kbd>?</kbd></dt>
+							<dd>This help</dd>
+						</dl>
+					</Show>
+					<p class="pg-muted">Green shapes, bunkers and trees are real. The slopes on each green are made up.</p>
+				</DialogBody>
+				<DialogFooter>
+					<button class="zui-button zui-button-color-accent" type="button" onClick={closeHelp}>
+						Let's putt
+					</button>
+				</DialogFooter>
+			</Dialog>
+
+			<Dialog open={menu()} onClose={() => setMenu(false)} position={side()} class="pg-dlg" aria-labelledby="pg-menu-title">
+				<DialogHeader>
+					<DialogTitle id="pg-menu-title">Courses</DialogTitle>
+					<button class="zui-button zui-button-variant-ghost zui-button-icon zui-dialog-close" type="button" onClick={() => setMenu(false)} aria-label="Close">
+						<i class="ph ph-x" aria-hidden="true" />
+					</button>
+				</DialogHeader>
+				<DialogBody>
+					<div class="pg-courses">
+						<For each={COURSES}>
+							{(c, i) => (
+								<button class="pg-course-btn" classList={{ 'is-on': i() === courseIdx() }} type="button" onClick={() => guard(() => { newRound(i()); setMenu(false) })}>
+									<strong>{c.name}</strong>
+									<span class="pg-muted">{c.major} 2026</span>
+								</button>
+							)}
+						</For>
+					</div>
+					<p class="pg-muted">Picking a course starts a new 18-hole round. Fewest putts wins.</p>
+
+					<h2>Free play</h2>
+					<p class="pg-muted">Jump to any hole on {course().name}. Scores aren't kept.</p>
+					<div class="pg-holes">
+						<For each={course().holes}>
+							{(h, i) => (
+								<button class="pg-hole-btn" classList={{ 'is-on': mode() === 'free' && i() === holeIdx() }} type="button" title={h.name} onClick={() => guard(() => { setMode('free'); setFinished(false); setDoneOpen(false); setHoleIdx(i()); setUp(); setMenu(false) })}>
+									{h.n}
+								</button>
+							)}
+						</For>
+					</div>
+
+					<Show when={mode() === 'round'}>
+						<h2>This round</h2>
+						<Card />
+					</Show>
+
+					<h2>Leaderboard · {course().name}</h2>
+					<Board />
+					<p class="pg-credit pg-muted">
+						Green shapes, bunkers and trees © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors. Contours are made up.
+					</p>
+				</DialogBody>
+			</Dialog>
+
+			<Dialog open={doneOpen()} onClose={() => setDoneOpen(false)} closedby="closerequest" class="pg-dlg" aria-labelledby="pg-done-title">
+				<DialogHeader>
+					<DialogTitle id="pg-done-title">
+						{course().name}: {total()} putts <span class="pg-muted">({toPar() > 0 ? `+${toPar()}` : toPar() || 'E'})</span>
+					</DialogTitle>
+					<button class="zui-button zui-button-variant-ghost zui-button-icon zui-dialog-close" type="button" onClick={() => setDoneOpen(false)} aria-label="Close">
+						<i class="ph ph-x" aria-hidden="true" />
+					</button>
+				</DialogHeader>
+				<DialogBody>
+					<Card />
+					<Show
+						when={submitted() !== 'done'}
+						fallback={<p>Saved. Here's how it stacks up:</p>}
+					>
+						<form class="pg-submit" onSubmit={submit}>
+							<label for="pg-name">Name for the leaderboard</label>
+							<div class="pg-submit-row">
+								<input id="pg-name" class="zui-input" maxLength={20} required value={name()} onInput={(e) => setName(e.currentTarget.value)} autocomplete="nickname" />
+								<button class="zui-button zui-button-color-accent" type="submit" disabled={submitted() === 'sending'}>
+									Submit
+								</button>
+							</div>
+							<Show when={submitted() === 'error'}>
+								<p class="pg-error">Couldn't save the score. Try again.</p>
+							</Show>
+						</form>
+					</Show>
+					<h2>Leaderboard</h2>
+					<Board />
+				</DialogBody>
+				<DialogFooter>
+					<button class="zui-button zui-button-variant-outline" type="button" onClick={() => { setDoneOpen(false); setMenu(true) }}>
+						Another course
+					</button>
+					<button class="zui-button" type="button" onClick={() => guard(() => newRound())}>
+						Play {course().name} again
+					</button>
+				</DialogFooter>
+			</Dialog>
+
+			<Dialog
+				open={ask() != null}
+				onClose={() => setAsk(null)}
+				closedby="closerequest"
+				role="alertdialog"
+				class="pg-dlg pg-ask"
+				aria-labelledby="pg-ask-title"
+				aria-describedby="pg-ask-body"
+			>
+				<DialogHeader>
+					<DialogTitle id="pg-ask-title">{ask()?.title}</DialogTitle>
+					<DialogDescription id="pg-ask-body">{ask()?.body}</DialogDescription>
+				</DialogHeader>
+				<DialogFooter>
+					<button class="zui-button zui-button-variant-outline" type="button" onClick={() => setAsk(null)}>
+						Keep playing
+					</button>
+					<button
+						class="zui-button zui-button-color-destructive"
+						type="button"
+						onClick={() => {
+							const run = ask()?.run
+							setAsk(null)
+							run?.()
+						}}
+					>
+						Leave round
+					</button>
+				</DialogFooter>
+			</Dialog>
+		</div>
+	)
+}

@@ -14,6 +14,21 @@
 			"binding": "REACTIONS_DB",
 			"database_name": "zander-wtf-reactions",
 			"database_id": "0ba1d963-d7ae-4839-820d-d9657f1a43af"
+		},
+		// Lab-owned: schema in migrations/ here (Putting Greens leaderboard).
+		{
+			"binding": "LAB_DB",
+			"database_name": "lab-zander-wtf",
+			"database_id": "eb6be640-88f4-43a3-911e-ba40dddc836b",
+			"migrations_dir": "migrations"
+		}
+	],
+	// Putting Greens score posts, per IP (src/pages/api/putting-scores.ts).
+	"ratelimits": [
+		{
+			"name": "SCORES_LIMIT",
+			"namespace_id": "1001",
+			"simple": { "limit": 3, "period": 60 }
 		}
 	],
 	"observability": {

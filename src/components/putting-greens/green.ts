@@ -1,0 +1,314 @@
+/**
+ * Pure putting logic: geometry, the green surface, pin and ball placement and
+ * the rolling physics. No three.js, so green.check.ts can run it in Node.
+ * Units are metres and seconds. x points east, y points north, h is height.
+ */
+
+export type Pt = [number, number]
+export type Poly = Pt[]
+export interface HoleData {
+	n: number
+	name?: string
+	par: number | null
+	area: number
+	outline: Poly
+	approach: Pt
+	bunkers: Poly[]
+	fairway: Poly[]
+	water: Poly[]
+	woods: Poly[]
+	greens: Poly[]
+	trees: Pt[]
+}
+export interface CourseData {
+	id: string
+	name: string
+	major: string
+	stimp: number
+	holes: HoleData[]
+}
+
+export const CUP_R = 0.054
+export const BALL_R = 0.02135
+const G = 9.81
+const ROLL = 5 / 7 // a rolling solid sphere feels 5/7 of the slope's pull
+const FT = 0.3048
+const STIMP_V = 1.83 // m/s, ball speed leaving a stimpmeter
+
+// --- random ------------------------------------------------------------------
+export function hash(s: string) {
+	let h = 2166136261
+	for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619)
+	return h >>> 0
+}
+export function rng(seed: number) {
+	let a = seed >>> 0
+	return () => {
+		a = (a + 0x6d2b79f5) >>> 0
+		let t = a
+		t = Math.imul(t ^ (t >>> 15), t | 1)
+		t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+	}
+}
+
+// --- geometry ----------------------------------------------------------------
+export function inside([x, y]: Pt, poly: Poly) {
+	let c = false
+	for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+		const [xi, yi] = poly[i]
+		const [xj, yj] = poly[j]
+		if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c
+	}
+	return c
+}
+function segDist(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
+	const dx = bx - ax
+	const dy = by - ay
+	const l = dx * dx + dy * dy
+	const t = l ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l)) : 0
+	return Math.hypot(px - ax - t * dx, py - ay - t * dy)
+}
+/** Distance to the edge: negative inside the polygon, positive outside. */
+export function signedDist(p: Pt, poly: Poly) {
+	let d = Infinity
+	for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+		d = Math.min(d, segDist(p[0], p[1], poly[j][0], poly[j][1], poly[i][0], poly[i][1]))
+	}
+	return inside(p, poly) ? -d : d
+}
+export function bounds(poly: Poly) {
+	let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+	for (const [x, y] of poly) {
+		x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y)
+	}
+	return { x0, y0, x1, y1 }
+}
+const smooth = (e0: number, e1: number, x: number) => {
+	const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)))
+	return t * t * (3 - 2 * t)
+}
+
+// --- pin and ball ------------------------------------------------------------
+/**
+ * Pin: a random spot at least 3 m inside the edge (less on tiny greens).
+ * Ball: on the green, as far from the pin as the green allows, picked at
+ * random among spots within a metre of that farthest distance.
+ */
+export function placeHole(outline: Poly, rand: () => number) {
+	const { x0, y0, x1, y1 } = bounds(outline)
+	const cells: { p: Pt; d: number }[] = []
+	for (let x = x0; x <= x1; x += 0.5)
+		for (let y = y0; y <= y1; y += 0.5) {
+			const p: Pt = [x, y]
+			const d = signedDist(p, outline)
+			if (d < -0.6) cells.push({ p, d })
+		}
+	const deepest = Math.min(...cells.map((c) => c.d))
+	const margin = Math.max(deepest * 0.6, -3) // 3 m in, or 60% of the way in on narrow greens
+	const pins = cells.filter((c) => c.d <= margin)
+	const pin = pins[Math.floor(rand() * pins.length)].p
+	const far = cells.map((c) => ({ p: c.p, r: Math.hypot(c.p[0] - pin[0], c.p[1] - pin[1]) }))
+	const max = Math.max(...far.map((f) => f.r))
+	const pick = far.filter((f) => f.r >= max - 1)
+	const ball = pick[Math.floor(rand() * pick.length)].p
+	return { pin, ball, distance: Math.hypot(ball[0] - pin[0], ball[1] - pin[1]) }
+}
+
+// --- surface -----------------------------------------------------------------
+export type Lie = 'green' | 'fringe' | 'fairway' | 'rough' | 'bunker' | 'water'
+export interface Surface {
+	height(x: number, y: number): number
+	lie(x: number, y: number): Lie
+	/** Distance past the green's edge (negative on the green). */
+	edge(x: number, y: number): number
+	friction: number
+	seed: number
+}
+
+/** Rolling deceleration in m/s² for a stimp reading in feet. */
+export const stimpDecel = (stimp: number) => (STIMP_V * STIMP_V) / (2 * stimp * FT)
+
+/** Side of the square of ground modelled round each green, in metres. */
+export const WORLD = 160
+const HILLS: Record<string, number> = { birkdale: 3.5, augusta: 2, shinnecock: 1.6, aronimink: 1.2 }
+
+const LIE_FRICTION: Record<Lie, number> = { green: 1, fringe: 3, fairway: 3.5, rough: 10, bunker: 30, water: 40 }
+
+/**
+ * The green's contours are made up but fixed per hole (seeded by course and
+ * hole): an overall tilt, a few soft rolls, sometimes a tier. Off the green
+ * the ground falls away, and bunkers are dug in.
+ * ponytail: generated, not surveyed. Phase 2 swaps in LiDAR heights here.
+ */
+export function makeSurface(courseId: string, hole: HoleData, stimp: number, flat = false): Surface {
+	const seed = hash(`${courseId}-${hole.n}`)
+	const r = rng(seed)
+	const { x0, y0, x1, y1 } = bounds(hole.outline)
+	const size = Math.max(x1 - x0, y1 - y0)
+	const ang = r() * Math.PI * 2
+	const tilt = flat ? 0 : 0.006 + r() * 0.016
+	const tx = Math.cos(ang) * tilt
+	const ty = Math.sin(ang) * tilt
+	const bumps = flat
+		? []
+		: Array.from({ length: 2 + Math.floor(r() * 3) }, () => ({
+				x: x0 + r() * (x1 - x0),
+				y: y0 + r() * (y1 - y0),
+				a: (r() < 0.5 ? -1 : 1) * (0.06 + r() * 0.14),
+				s2: (size * (0.12 + r() * 0.12)) ** 2,
+			}))
+	// A tier: a ridge across the green through a point near the middle.
+	const tier =
+		!flat && r() < 0.35
+			? { a: r() * Math.PI * 2, o: (r() - 0.5) * size * 0.3, h: 0.15 + r() * 0.15, w: 2.5 + r() * 2 }
+			: null
+	const cx = (x0 + x1) / 2
+	const cy = (y0 + y1) / 2
+
+	// Rolling ground away from the green: dunes at Birkdale, hills elsewhere.
+	const hillAmp = HILLS[courseId] ?? 1
+	const hills = Array.from({ length: 3 }, () => ({
+		a: r() * Math.PI * 2,
+		k: (Math.PI * 2) / (25 + r() * 40),
+		p: r() * Math.PI * 2,
+	}))
+
+	const edge = (x: number, y: number) => signedDist([x, y], hole.outline)
+	const boxed = (polys: Poly[]) => polys.map((p) => ({ p, b: bounds(p) }))
+	const bunkers = boxed(hole.bunkers)
+	const water = boxed(hole.water)
+	const fairway = boxed(hole.fairway)
+	const near = (polys: { p: Poly; b: ReturnType<typeof bounds> }[], x: number, y: number) =>
+		polys.filter(({ b }) => x > b.x0 - 2 && x < b.x1 + 2 && y > b.y0 - 2 && y < b.y1 + 2).map(({ p }) => p)
+
+	function height(x: number, y: number) {
+		const e = edge(x, y)
+		let h = tx * x + ty * y
+		for (const b of bumps) h += b.a * Math.exp(-((x - b.x) ** 2 + (y - b.y) ** 2) / (2 * b.s2))
+		if (tier) {
+			const d = (x - cx) * Math.cos(tier.a) + (y - cy) * Math.sin(tier.a) - tier.o
+			h += tier.h * smooth(-tier.w / 2, tier.w / 2, d)
+		}
+		// The green's own contours fade out away from it.
+		h *= smooth(25, 8, e)
+		// Greens sit up a touch: the ground rolls away past the collar.
+		h -= 0.35 * smooth(1.2, 9, e)
+		if (!flat) {
+			let hh = 0
+			for (const w of hills) hh += Math.sin((x * Math.cos(w.a) + y * Math.sin(w.a)) * w.k + w.p)
+			// Flat again at the map's edge, so it meets the far ground.
+			h += (hh / 3) * hillAmp * smooth(10, 30, e) * smooth(WORLD / 2 - 4, WORLD / 2 - 18, Math.max(Math.abs(x), Math.abs(y)))
+		}
+		for (const b of near(bunkers, x, y)) {
+			const d = signedDist([x, y], b)
+			h += 0.1 * smooth(1.5, 0.2, d) * smooth(-0.6, 0.2, d) // lip
+			h -= 0.55 * smooth(0.2, -1.4, d)
+		}
+		for (const w of near(water, x, y)) h -= 0.6 * smooth(0.5, -1, signedDist([x, y], w))
+		return h
+	}
+
+	function lie(x: number, y: number): Lie {
+		const p: Pt = [x, y]
+		const e = edge(x, y)
+		if (e <= 0) return 'green'
+		for (const w of near(water, x, y)) if (inside(p, w)) return 'water'
+		for (const b of near(bunkers, x, y)) if (inside(p, b)) return 'bunker'
+		if (e < 1.5) return 'fringe'
+		for (const f of near(fairway, x, y)) if (inside(p, f)) return 'fairway'
+		return 'rough'
+	}
+
+	return { height, lie, edge, friction: stimpDecel(stimp), seed }
+}
+
+export function slope(s: Surface, x: number, y: number): Pt {
+	const e = 0.05
+	return [(s.height(x + e, y) - s.height(x - e, y)) / (2 * e), (s.height(x, y + e) - s.height(x, y - e)) / (2 * e)]
+}
+
+// --- physics -----------------------------------------------------------------
+export interface Ball {
+	x: number
+	y: number
+	vx: number
+	vy: number
+}
+export type Roll = 'rolling' | 'stopped' | 'holed' | 'lost'
+
+/** Speed that rolls a ball `d` metres on a flat green: the putter's power scale. */
+export const speedFor = (s: Surface, d: number) => Math.sqrt(2 * s.friction * d)
+
+const CAPTURE = 1.3 // m/s: faster than this and the ball lips out
+
+/**
+ * Advance the ball by dt. Gravity pulls along the slope; friction slows it
+ * by the lie. It drops when it crosses the cup slowly enough. Lost means it
+ * went in water or ran far off the green.
+ */
+export function step(b: Ball, s: Surface, pin: Pt, dt: number, rand = Math.random): Roll {
+	const [gx, gy] = slope(s, b.x, b.y)
+	const ax = -G * ROLL * gx
+	const ay = -G * ROLL * gy
+	const lie = s.lie(b.x, b.y)
+	if (lie === 'water') return 'lost'
+	const fr = s.friction * LIE_FRICTION[lie]
+	const v = Math.hypot(b.vx, b.vy)
+
+	if (v < 0.01) {
+		// Resting: stays put unless the slope beats static friction.
+		if (Math.hypot(ax, ay) <= fr * 1.05) {
+			b.vx = b.vy = 0
+			return 'stopped'
+		}
+	}
+	const ux = v > 1e-6 ? b.vx / v : 0
+	const uy = v > 1e-6 ? b.vy / v : 0
+	let nvx = b.vx + (ax - fr * ux) * dt
+	let nvy = b.vy + (ay - fr * uy) * dt
+	// Friction can stop the ball but never reverse it within one step.
+	if (v > 1e-6 && nvx * ux + nvy * uy < 0 && Math.hypot(ax, ay) <= fr * 1.05) nvx = nvy = 0
+	const ox = b.x
+	const oy = b.y
+	b.x += ((b.vx + nvx) / 2) * dt
+	b.y += ((b.vy + nvy) / 2) * dt
+	b.vx = nvx
+	b.vy = nvy
+
+	// Cup: closest approach of this step's path to the pin.
+	const dx = b.x - ox
+	const dy = b.y - oy
+	const l = dx * dx + dy * dy
+	const t = l ? Math.max(0, Math.min(1, ((pin[0] - ox) * dx + (pin[1] - oy) * dy) / l)) : 0
+	const cx = ox + t * dx - pin[0]
+	const cy = oy + t * dy - pin[1]
+	const miss = Math.hypot(cx, cy)
+	// Only a ball entering the cup counts: one that just lipped out is still over it.
+	if (miss < CUP_R && Math.hypot(ox - pin[0], oy - pin[1]) >= CUP_R) {
+		const speed = Math.hypot(b.vx, b.vy)
+		// A dead-centre ball can be going a bit quicker and still drop.
+		if (speed < CAPTURE * (1 + 0.5 * (1 - miss / CUP_R))) {
+			b.x = pin[0]
+			b.y = pin[1]
+			b.vx = b.vy = 0
+			return 'holed'
+		}
+		// Lip out: turned away from the cup's centre and slowed.
+		const turn = (miss / CUP_R) * 0.9 * (cx * b.vy - cy * b.vx > 0 ? -1 : 1) + (rand() - 0.5) * 0.2
+		const c = Math.cos(turn)
+		const sn = Math.sin(turn)
+		const vx = b.vx * c - b.vy * sn
+		b.vy = (b.vx * sn + b.vy * c) * 0.6
+		b.vx = vx * 0.6
+	}
+	if (s.edge(b.x, b.y) > 12) return 'lost'
+	return Math.hypot(b.vx, b.vy) < 0.005 && Math.hypot(ax, ay) <= fr * 1.05 ? 'stopped' : 'rolling'
+}
+
+/** Run a whole putt to the end. Returns where it finished and how. */
+export function simulate(b: Ball, s: Surface, pin: Pt, dt = 1 / 240, max = 60) {
+	let state: Roll = 'rolling'
+	for (let t = 0; t < max && state === 'rolling'; t += dt) state = step(b, s, pin, dt)
+	return state
+}

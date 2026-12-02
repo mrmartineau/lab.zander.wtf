@@ -1,0 +1,33 @@
+---
+import Layout from '../../layouts/Layout.astro'
+import Putting from '../../components/putting-greens/Putting'
+
+export const title = 'Putting Greens'
+export const description =
+	'A 3D putting game on the real greens of the 2026 majors: Augusta National, Aronimink, Shinnecock Hills and Royal Birkdale. The ball starts as far from the pin as the green allows. Fewest putts wins.'
+export const date = '2026-12-01'
+export const status = 'live'
+export const tags = ['game', 'golf', '3d', 'solid']
+---
+
+<Layout title="Putting Greens: putt the 2026 major championship greens — lab.zander.wtf" {description} lockZoom>
+	<main class="pg-page">
+		<h1 class="sr-only">Putting Greens</h1>
+		<Putting client:only="solid-js">
+			<p slot="fallback" class="pg-loading">Loading the greens…</p>
+		</Putting>
+	</main>
+</Layout>
+
+<style>
+	.pg-page {
+		display: block;
+	}
+	.pg-loading {
+		display: grid;
+		place-items: center;
+		min-height: 60dvh;
+		color: var(--color-text);
+		opacity: 0.6;
+	}
+</style>
