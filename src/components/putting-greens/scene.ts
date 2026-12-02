@@ -1055,12 +1055,9 @@ export class GreenScene {
 			}
 		}
 
-		// Follow the ball while it rolls. The top view stays put so the whole green shows.
-		if ((this.rolling || this.sinking) && !this.top) {
-			this.goal = null
-			const { x, y } = this.state
-			this.view.target.lerp(new THREE.Vector3(x, this.surface.height(x, y), -y), 1 - Math.exp(-step_dt * 8))
-		}
+		// Follow the ball while it rolls, keeping it between the camera and the pin.
+		// Near the pin the bearing is unstable, so the camera holds still there.
+		if (this.rolling && !this.top && Math.hypot(this.pin[0] - this.state.x, this.pin[1] - this.state.y) > 0.5) this.frameAddress(false)
 
 		if (this.goal) {
 			const k = 1 - Math.exp(-step_dt * 4)
