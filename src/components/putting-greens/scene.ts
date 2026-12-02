@@ -1069,6 +1069,7 @@ export class GreenScene {
 		// Follow the ball while it rolls, keeping it between the camera and the pin.
 		// Near the pin the bearing is unstable, so the camera holds still there.
 		if (this.rolling && !this.top && Math.hypot(this.pin[0] - this.state.x, this.pin[1] - this.state.y) > 0.5) this.frameAddress(false)
+		else if ((this.rolling || this.sinking) && !this.top) this.goal = null
 
 		if (this.goal) {
 			const k = 1 - Math.exp(-step_dt * 4)
