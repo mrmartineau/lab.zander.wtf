@@ -19,6 +19,19 @@ export interface HoleData {
 	woods: Poly[]
 	greens: Poly[]
 	trees: Pt[]
+	/** The green's centre, [lat, lon]: the origin of these local metres. */
+	at?: Pt
+	/** Surveyed heights, added at run time from lidar/<course>.json. */
+	lidar?: { fine: Grid; coarse: Grid }
+}
+/** Heights in cm on a regular grid in local metres, row by row from (x0, y0). */
+export interface Grid {
+	x0: number
+	y0: number
+	step: number
+	w: number
+	h: number
+	z: number[]
 }
 export interface CourseData {
 	id: string
@@ -89,13 +102,30 @@ const smooth = (e0: number, e1: number, x: number) => {
 	return t * t * (3 - 2 * t)
 }
 
+/** Bilinear height in metres at (x, y), clamped to the grid. */
+export function sampleGrid(g: Grid, x: number, y: number) {
+	const fx = Math.max(0, Math.min(g.w - 1.0001, (x - g.x0) / g.step))
+	const fy = Math.max(0, Math.min(g.h - 1.0001, (y - g.y0) / g.step))
+	const i = Math.floor(fx)
+	const j = Math.floor(fy)
+	const tx = fx - i
+	const ty = fy - j
+	const z = (a: number, b: number) => g.z[(j + b) * g.w + i + a]
+	return ((z(0, 0) * (1 - tx) + z(1, 0) * tx) * (1 - ty) + (z(0, 1) * (1 - tx) + z(1, 1) * tx) * ty) / 100
+}
+
 // --- pin and ball ------------------------------------------------------------
+/** Steepest spot a pin may go: tour setups keep the cup on about 3% or less. */
+const PIN_SLOPE = 0.03
+const BALL_SLOPE = 0.08
+
 /**
- * Pin: a random spot at least 3 m inside the edge (less on tiny greens).
+ * Pin: a random spot at least 3 m inside the edge (less on tiny greens), and,
+ * given the surface, no steeper than PIN_SLOPE where the green allows it.
  * Ball: on the green, as far from the pin as the green allows, picked at
  * random among spots within a metre of that farthest distance.
  */
-export function placeHole(outline: Poly, rand: () => number) {
+export function placeHole(outline: Poly, rand: () => number, surface?: Surface) {
 	const { x0, y0, x1, y1 } = bounds(outline)
 	const cells: { p: Pt; d: number }[] = []
 	for (let x = x0; x <= x1; x += 0.5)
@@ -106,9 +136,19 @@ export function placeHole(outline: Poly, rand: () => number) {
 		}
 	const deepest = Math.min(...cells.map((c) => c.d))
 	const margin = Math.max(deepest * 0.6, -3) // 3 m in, or 60% of the way in on narrow greens
-	const pins = cells.filter((c) => c.d <= margin)
+	let pins = cells.filter((c) => c.d <= margin)
+	if (surface) {
+		const flat = pins.filter((c) => Math.hypot(...slope(surface, c.p[0], c.p[1])) <= PIN_SLOPE)
+		if (flat.length >= 4) pins = flat
+	}
 	const pin = pins[Math.floor(rand() * pins.length)].p
-	const far = cells.map((c) => ({ p: c.p, r: Math.hypot(c.p[0] - pin[0], c.p[1] - pin[1]) }))
+	// The ball starts somewhere it can rest.
+	let spots = cells
+	if (surface) {
+		const ok = cells.filter((c) => Math.hypot(...slope(surface, c.p[0], c.p[1])) <= BALL_SLOPE)
+		if (ok.length) spots = ok
+	}
+	const far = spots.map((c) => ({ p: c.p, r: Math.hypot(c.p[0] - pin[0], c.p[1] - pin[1]) }))
 	const max = Math.max(...far.map((f) => f.r))
 	const pick = far.filter((f) => f.r >= max - 1)
 	const ball = pick[Math.floor(rand() * pick.length)].p
@@ -139,7 +179,7 @@ const LIE_FRICTION: Record<Lie, number> = { green: 1, fringe: 3, fairway: 3.5, r
  * The green's contours are made up but fixed per hole (seeded by course and
  * hole): an overall tilt, a few soft rolls, sometimes a tier. Off the green
  * the ground falls away, and bunkers are dug in.
- * ponytail: generated, not surveyed. Phase 2 swaps in LiDAR heights here.
+ * With LiDAR (hole.lidar) the surveyed heights replace all of that.
  */
 export function makeSurface(courseId: string, hole: HoleData, stimp: number, flat = false): Surface {
 	const seed = hash(`${courseId}-${hole.n}`)
@@ -182,7 +222,24 @@ export function makeSurface(courseId: string, hole: HoleData, stimp: number, fla
 	const near = (polys: { p: Poly; b: ReturnType<typeof bounds> }[], x: number, y: number) =>
 		polys.filter(({ b }) => x > b.x0 - 2 && x < b.x1 + 2 && y > b.y0 - 2 && y < b.y1 + 2).map(({ p }) => p)
 
+	const lidar = flat ? undefined : hole.lidar
+	/** Surveyed ground: the 1 m grid near the green, the 4 m grid past it. */
+	function surveyed(x: number, y: number) {
+		const { fine, coarse } = lidar!
+		// How far inside the fine grid's box, in metres; blend over its outer 3 m.
+		const inBox = Math.min(x - fine.x0, fine.x0 + (fine.w - 1) * fine.step - x, y - fine.y0, fine.y0 + (fine.h - 1) * fine.step - y)
+		const w = smooth(0, 3, inBox)
+		let h = sampleGrid(coarse, x, y)
+		if (w > 0) h += (sampleGrid(fine, x, y) - h) * w
+		// Down to the far ground's level at the map's edge, so it meets the far ring.
+		// ponytail: a steep bank where the real ground is far above or below -0.35.
+		h = -0.35 + (h + 0.35) * smooth(WORLD / 2, WORLD / 2 - 14, Math.max(Math.abs(x), Math.abs(y)))
+		for (const w of near(water, x, y)) h -= 0.6 * smooth(0.5, -1, signedDist([x, y], w))
+		return h
+	}
+
 	function height(x: number, y: number) {
+		if (lidar) return surveyed(x, y)
 		const e = edge(x, y)
 		let h = tx * x + ty * y
 		for (const b of bumps) h += b.a * Math.exp(-((x - b.x) ** 2 + (y - b.y) ** 2) / (2 * b.s2))
@@ -241,6 +298,10 @@ export type Roll = 'rolling' | 'stopped' | 'holed' | 'lost'
 export const speedFor = (s: Surface, d: number) => Math.sqrt(2 * s.friction * d)
 
 const CAPTURE = 1.3 // m/s: faster than this and the ball lips out
+// A ball at rest sits down in the grass: it takes more slope to start it
+// than to keep it rolling. About 9.5% at stimp 13, so it rests where real
+// balls do on Augusta's steep greens.
+const STATIC = 1.6
 
 /**
  * Advance the ball by dt. Gravity pulls along the slope; friction slows it
@@ -258,7 +319,7 @@ export function step(b: Ball, s: Surface, pin: Pt, dt: number, rand = Math.rando
 
 	if (v < 0.01) {
 		// Resting: stays put unless the slope beats static friction.
-		if (Math.hypot(ax, ay) <= fr * 1.05) {
+		if (Math.hypot(ax, ay) <= fr * STATIC) {
 			b.vx = b.vy = 0
 			return 'stopped'
 		}
@@ -268,7 +329,7 @@ export function step(b: Ball, s: Surface, pin: Pt, dt: number, rand = Math.rando
 	let nvx = b.vx + (ax - fr * ux) * dt
 	let nvy = b.vy + (ay - fr * uy) * dt
 	// Friction can stop the ball but never reverse it within one step.
-	if (v > 1e-6 && nvx * ux + nvy * uy < 0 && Math.hypot(ax, ay) <= fr * 1.05) nvx = nvy = 0
+	if (v > 1e-6 && nvx * ux + nvy * uy < 0 && Math.hypot(ax, ay) <= fr * STATIC) nvx = nvy = 0
 	const ox = b.x
 	const oy = b.y
 	b.x += ((b.vx + nvx) / 2) * dt
@@ -303,7 +364,7 @@ export function step(b: Ball, s: Surface, pin: Pt, dt: number, rand = Math.rando
 		b.vx = vx * 0.6
 	}
 	if (s.edge(b.x, b.y) > 12) return 'lost'
-	return Math.hypot(b.vx, b.vy) < 0.005 && Math.hypot(ax, ay) <= fr * 1.05 ? 'stopped' : 'rolling'
+	return Math.hypot(b.vx, b.vy) < 0.005 && Math.hypot(ax, ay) <= fr * STATIC ? 'stopped' : 'rolling'
 }
 
 /** Run a whole putt to the end. Returns where it finished and how. */

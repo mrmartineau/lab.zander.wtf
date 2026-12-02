@@ -89,7 +89,7 @@ export class GreenScene {
 	private flagBase!: Float32Array
 	private cup!: THREE.Group
 	private slopeLines: THREE.Mesh | null = null
-	private surface!: Surface
+	surface!: Surface
 	private hole!: HoleData
 	private course!: CourseData
 	private pin: Pt = [0, 0]
