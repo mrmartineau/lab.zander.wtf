@@ -12,7 +12,15 @@ function audio() {
 }
 
 /** One decaying sine tone. */
-function tone(c: AudioContext, freq: number, start: number, len: number, gain: number, type: OscillatorType = 'sine') {
+interface ToneOptions {
+	freq: number
+	start: number
+	len: number
+	gain: number
+	type?: OscillatorType
+}
+
+function tone(c: AudioContext, { freq, start, len, gain, type = 'sine' }: ToneOptions) {
 	const o = c.createOscillator()
 	const g = c.createGain()
 	o.type = type
@@ -29,8 +37,8 @@ export function playHit() {
 	const c = audio()
 	if (!c) return
 	const t = c.currentTime
-	tone(c, 700, t, 0.03, 0.15, 'triangle')
-	tone(c, 150, t, 0.1, 0.4)
+	tone(c, { freq: 700, start: t, len: 0.03, gain: 0.15, type: 'triangle' })
+	tone(c, { freq: 150, start: t, len: 0.1, gain: 0.4 })
 }
 
 /** Ball drops in the cup: a hollow plop, then a small rattle. */
@@ -38,8 +46,8 @@ export function playHole() {
 	const c = audio()
 	if (!c) return
 	const t = c.currentTime
-	tone(c, 200, t, 0.14, 0.4)
-	tone(c, 110, t + 0.04, 0.2, 0.4)
-	tone(c, 450, t + 0.14, 0.05, 0.08, 'triangle')
-	tone(c, 350, t + 0.2, 0.05, 0.05, 'triangle')
+	tone(c, { freq: 200, start: t, len: 0.14, gain: 0.4 })
+	tone(c, { freq: 110, start: t + 0.04, len: 0.2, gain: 0.4 })
+	tone(c, { freq: 450, start: t + 0.14, len: 0.05, gain: 0.08, type: 'triangle' })
+	tone(c, { freq: 350, start: t + 0.2, len: 0.05, gain: 0.05, type: 'triangle' })
 }

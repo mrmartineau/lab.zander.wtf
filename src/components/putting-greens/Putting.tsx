@@ -26,7 +26,9 @@ const store = {
 	set: (k: string, v: string) => {
 		try {
 			localStorage.setItem(k, v)
-		} catch {}
+		} catch {
+			// Storage blocked (private window): the name just isn't remembered.
+		}
 	},
 }
 
@@ -208,7 +210,7 @@ export default function Putting() {
 		})
 		setUp()
 
-		const key = (e: KeyboardEvent) => {
+		const handleKeydown = (e: KeyboardEvent) => {
 			// Open dialogs keep their own keys; Escape closes them natively.
 			if ((e.target as HTMLElement).closest('input, select, textarea') || document.querySelector('dialog[open]')) return
 			if (e.key === '[') goHole(holeIdx() - 1)
@@ -219,14 +221,14 @@ export default function Putting() {
 			else if (e.key === '?' || e.key === 'h' || e.key === 'H') setHelp(!help())
 			else if ((e.key === 'f' || e.key === 'F') && canFull) toggleFull()
 		}
-		addEventListener('keydown', key)
-		const fs = () => setFull(Boolean(doc.fullscreenElement || doc.webkitFullscreenElement))
-		document.addEventListener('fullscreenchange', fs)
-		document.addEventListener('webkitfullscreenchange', fs)
+		addEventListener('keydown', handleKeydown)
+		const handleFullscreenChange = () => setFull(Boolean(doc.fullscreenElement || doc.webkitFullscreenElement))
+		document.addEventListener('fullscreenchange', handleFullscreenChange)
+		document.addEventListener('webkitfullscreenchange', handleFullscreenChange)
 		onCleanup(() => {
-			removeEventListener('keydown', key)
-			document.removeEventListener('fullscreenchange', fs)
-			document.removeEventListener('webkitfullscreenchange', fs)
+			removeEventListener('keydown', handleKeydown)
+			document.removeEventListener('fullscreenchange', handleFullscreenChange)
+			document.removeEventListener('webkitfullscreenchange', handleFullscreenChange)
 		})
 	})
 	onCleanup(() => scene?.dispose())
@@ -249,16 +251,20 @@ export default function Putting() {
 	}
 
 	// --- leaderboard ---------------------------------------------------------
+	let boardLoad: AbortController | undefined
 	async function loadBoard() {
 		const id = course().id
+		boardLoad?.abort()
+		boardLoad = new AbortController()
 		setBoard(null)
 		setBoardError(false)
 		try {
-			const r = await fetch(`/api/putting-scores?course=${id}`)
+			const r = await fetch(`/api/putting-scores?course=${id}`, { signal: boardLoad.signal })
 			if (!r.ok) throw new Error()
 			const { scores } = (await r.json()) as { scores: Score[] }
 			if (id === course().id) setBoard(scores)
-		} catch {
+		} catch (error) {
+			if (error instanceof DOMException && error.name === 'AbortError') return
 			if (id !== course().id) return
 			setBoard([])
 			setBoardError(true)

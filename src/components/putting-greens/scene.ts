@@ -79,9 +79,9 @@ export class GreenScene {
 	/** Line on the screen from where the press started to the pointer: the pull. */
 	private pull = document.createElement('div')
 	private pulling = false
-	private onKey = (_: KeyboardEvent) => {}
-	private onKeyUp = (_: KeyboardEvent) => {}
-	private onBlur = () => {}
+	private handleKey = (_: KeyboardEvent) => {}
+	private handleKeyUp = (_: KeyboardEvent) => {}
+	private handleBlur = () => {}
 	/** Arrow keys held down: they walk the camera around the green. */
 	private keys = new Set<string>()
 	private reaim: () => void = () => {}
@@ -906,7 +906,7 @@ export class GreenScene {
 			up(e)
 		})
 		// Escape lets go of a putt without hitting it.
-		this.onKey = (e: KeyboardEvent) => {
+		this.handleKey = (e: KeyboardEvent) => {
 			if (e.key === 'Escape' && mode === 'putt') {
 				mode = null
 				clearAim()
@@ -921,14 +921,14 @@ export class GreenScene {
 				this.wake()
 			} else if (e.key === 'r' || e.key === 'R') this.frameAddress(false)
 		}
-		this.onKeyUp = (e: KeyboardEvent) => {
+		this.handleKeyUp = (e: KeyboardEvent) => {
 			this.keys.delete(e.key)
 			this.shiftHeld = e.shiftKey
 		}
-		this.onBlur = () => this.keys.clear()
-		addEventListener('keydown', this.onKey)
-		addEventListener('keyup', this.onKeyUp)
-		addEventListener('blur', this.onBlur)
+		this.handleBlur = () => this.keys.clear()
+		addEventListener('keydown', this.handleKey)
+		addEventListener('keyup', this.handleKeyUp)
+		addEventListener('blur', this.handleBlur)
 		el.addEventListener(
 			'wheel',
 			(e) => {
@@ -1065,9 +1065,9 @@ export class GreenScene {
 		this.renderer.domElement.remove()
 		this.target.remove()
 		this.pull.remove()
-		removeEventListener('keydown', this.onKey)
-		removeEventListener('keyup', this.onKeyUp)
-		removeEventListener('blur', this.onBlur)
+		removeEventListener('keydown', this.handleKey)
+		removeEventListener('keyup', this.handleKeyUp)
+		removeEventListener('blur', this.handleBlur)
 	}
 }
 
