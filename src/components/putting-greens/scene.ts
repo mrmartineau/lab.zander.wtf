@@ -728,6 +728,33 @@ export class GreenScene {
 		this.wake()
 	}
 
+	/** The point on the ground plane (at the view target's height) under a screen position, or null. */
+	private groundAt(sx: number, sy: number): THREE.Vector3 | null {
+		const r = this.renderer.domElement.getBoundingClientRect()
+		const ndc = new THREE.Vector2(((sx - r.left) / r.width) * 2 - 1, -((sy - r.top) / r.height) * 2 + 1)
+		const ray = new THREE.Raycaster()
+		this.camera.updateMatrixWorld()
+		ray.setFromCamera(ndc, this.camera)
+		return ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -this.view.target.y), new THREE.Vector3())
+	}
+
+	/** Pin the ground point `p`, which was under the fingers, back under the fingers at `m`. */
+	private holdGround(p: THREE.Vector3 | null, m: { x: number; y: number }) {
+		this.applyCamera()
+		const q = p && this.groundAt(m.x, m.y)
+		if (!p || !q) return
+		const t = this.view.target
+		const lim = WORLD / 2 - 1
+		t.x = THREE.MathUtils.clamp(t.x + p.x - q.x, -lim, lim)
+		t.z = THREE.MathUtils.clamp(t.z + p.z - q.z, -lim, lim)
+		t.y = this.surface.height(t.x, -t.z)
+	}
+
+	/** Back behind the ball, looking at the pin. */
+	recenter() {
+		this.frameAddress(false)
+	}
+
 	private applyCamera() {
 		const v = this.view
 		const off = new THREE.Vector3().setFromSphericalCoords(v.dist, Math.PI / 2 - v.pitch, v.yaw)
@@ -798,6 +825,7 @@ export class GreenScene {
 		let pinch0 = 0
 		let dist0 = 0
 		let mid0 = { x: 0, y: 0 }
+		let ang0 = 0
 		let aim: { vx: number; vy: number; d: number } | null = null
 		const mid = () => {
 			const [a, b] = [...pointers.values()]
@@ -860,6 +888,7 @@ export class GreenScene {
 				pinch0 = Math.hypot(a.x - b.x, a.y - b.y)
 				dist0 = this.view.dist
 				mid0 = mid()
+				ang0 = Math.atan2(b.y - a.y, b.x - a.x)
 				clearAim()
 				return
 			}
@@ -880,10 +909,16 @@ export class GreenScene {
 			pointers.set(e.pointerId, cur)
 			if (mode === 'pinch' && pointers.size === 2) {
 				const [a, b] = [...pointers.values()]
-				this.view.dist = THREE.MathUtils.clamp((dist0 * pinch0) / Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)), 1.2, 140)
 				const m = mid()
-				this.view.yaw -= (m.x - mid0.x) * 0.005
-				this.view.pitch = THREE.MathUtils.clamp(this.view.pitch + (m.y - mid0.y) * 0.004, 0.05, 1.5)
+				const ang = Math.atan2(b.y - a.y, b.x - a.x)
+				let dAng = ang - ang0
+				dAng = Math.atan2(Math.sin(dAng), Math.cos(dAng))
+				ang0 = ang
+				// Zoom, pan and twist about the fingers: the ground under them stays under them.
+				const p = this.groundAt(mid0.x, mid0.y)
+				this.view.dist = THREE.MathUtils.clamp((dist0 * pinch0) / Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)), 1.2, 140)
+				this.view.yaw -= dAng
+				this.holdGround(p, m)
 				mid0 = m
 			} else if (mode === 'orbit') {
 				this.view.yaw -= (cur.x - prev.x) * 0.005
@@ -1008,6 +1043,13 @@ export class GreenScene {
 				this.ball.visible = false
 				this.events.onRest('holed', this.pin)
 			}
+		}
+
+		// Follow the ball while it rolls. The top view stays put so the whole green shows.
+		if ((this.rolling || this.sinking) && !this.top) {
+			this.goal = null
+			const { x, y } = this.state
+			this.view.target.lerp(new THREE.Vector3(x, this.surface.height(x, y), -y), 1 - Math.exp(-step_dt * 8))
 		}
 
 		if (this.goal) {

@@ -392,6 +392,7 @@ export default function Putting() {
 			<Show when={aim() != null}>
 				<div class="pg-power" aria-hidden="true">
 					<div class="pg-power-bar" style={{ width: `${Math.min(100, (aim()! / Math.max(20, toPin() * 1.6)) * 100)}%` }} />
+					<div class="pg-power-pin" style={{ left: `${Math.min(100, (toPin() / Math.max(20, toPin() * 1.6)) * 100)}%` }} />
 					<span>{fmtM(aim()!)} m</span>
 				</div>
 			</Show>
@@ -427,6 +428,10 @@ export default function Putting() {
 					<button class="zui-button zui-button-variant-ghost" classList={{ 'is-on': top() }} type="button" onClick={toggleTop} aria-pressed={top()} title="Top view (T)">
 						<i class="ph ph-arrow-line-down" aria-hidden="true" />
 						<span>Top</span>
+					</button>
+					<button class="zui-button zui-button-variant-ghost" type="button" onClick={() => scene?.recenter()} title="Recenter on the ball (R)">
+						<i class="ph ph-crosshair" aria-hidden="true" />
+						<span>Recenter</span>
 					</button>
 					<button class="zui-button zui-button-variant-ghost" classList={{ 'is-on': slopeOn() }} type="button" onClick={toggleSlope} aria-pressed={slopeOn()} title="Slope arrows (G)">
 						<i class="ph ph-arrows-down-up" aria-hidden="true" />

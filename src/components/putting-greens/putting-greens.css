@@ -146,6 +146,13 @@
 	background: linear-gradient(90deg, var(--color-green-400), var(--color-yellow-400), var(--color-red-500));
 	opacity: 0.8;
 }
+.pg-power-pin {
+	position: absolute;
+	inset-block: 0;
+	width: 2px;
+	translate: -50% 0;
+	background: var(--color-text);
+}
 .pg-power span {
 	position: relative;
 	font-weight: 700;
