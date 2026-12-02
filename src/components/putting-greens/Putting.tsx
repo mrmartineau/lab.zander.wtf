@@ -88,8 +88,14 @@ export default function Putting() {
 		if (doc.fullscreenElement || doc.webkitFullscreenElement) (doc.exitFullscreen?.bind(doc) ?? doc.webkitExitFullscreen?.bind(doc))?.()
 		else (el.requestFullscreen?.bind(el) ?? el.webkitRequestFullscreen?.bind(el))?.()
 	}
-	// The rules open by themselves on a first visit.
-	const [help, setHelp] = createSignal(!store.get('putting-help-seen'))
+	// Every visit starts by asking for a course. The rules open after it on a first visit.
+	const [pick, setPick] = createSignal(true)
+	const [help, setHelp] = createSignal(false)
+	const donePick = () => {
+		if (!pick()) return
+		setPick(false)
+		if (!store.get('putting-help-seen')) setHelp(true)
+	}
 	const closeHelp = () => {
 		setHelp(false)
 		store.set('putting-help-seen', '1')
@@ -468,6 +474,25 @@ export default function Putting() {
 					</button>
 				</div>
 			</div>
+
+			<Dialog open={pick()} onClose={donePick} closedby="closerequest" class="pg-dlg" aria-labelledby="pg-pick-title">
+				<DialogHeader>
+					<DialogTitle id="pg-pick-title">Where do you want to putt?</DialogTitle>
+				</DialogHeader>
+				<DialogBody>
+					<div class="pg-courses">
+						<For each={COURSES}>
+							{(c, i) => (
+								<button class="pg-course-btn" classList={{ 'is-on': i() === courseIdx() }} type="button" onClick={() => { newRound(i()); donePick() }}>
+									<strong>{c.name}</strong>
+									<span class="pg-muted">{c.major} 2026</span>
+								</button>
+							)}
+						</For>
+					</div>
+					<p class="pg-muted">Each course is an 18-hole round. Fewest putts wins.</p>
+				</DialogBody>
+			</Dialog>
 
 			<Dialog open={help()} onClose={closeHelp} position={side()} class="pg-dlg pg-help" aria-labelledby="pg-help-title">
 				<DialogHeader>
