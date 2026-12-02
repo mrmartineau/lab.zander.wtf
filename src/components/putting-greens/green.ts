@@ -351,6 +351,8 @@ export function step(b: Ball, s: Surface, pin: Pt, dt: number, rand = Math.rando
 				b.vx = b.vy = b.vz = 0
 				return 'holed'
 			}
+			// Into the water: no hopping back out.
+			if (s.lie(b.x, b.y) === 'water') return 'lost'
 			if (b.bounced) b.vz = 0
 			else {
 				b.bounced = true

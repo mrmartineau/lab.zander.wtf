@@ -1,7 +1,7 @@
 // Run: node --experimental-strip-types src/components/putting-greens/green.check.ts
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { type Ball, type CourseData, chipFor, makeSurface, placeHole, rng, sampleGrid, signedDist, simulate, slope, speedFor, stimpDecel } from './green.ts'
+import { type Ball, type CourseData, chipFor, makeSurface, placeHole, rng, sampleGrid, signedDist, simulate, slope, speedFor, step, stimpDecel } from './green.ts'
 
 const { courses } = JSON.parse(readFileSync(new URL('./greens.json', import.meta.url), 'utf8')) as { courses: CourseData[] }
 assert.equal(courses.length, 4)
@@ -56,6 +56,15 @@ for (const d of [3, 6, 10]) {
 {
 	const b: Ball = { x: start.pin[0], y: start.pin[1], vx: 2, vy: 0, z: 0.01, vz: -3 }
 	assert.equal(simulate(b, flat, start.pin), 'holed')
+}
+// A chip that comes down in water is lost, even with a hop left.
+{
+	const h = courses.flatMap((c) => c.holes).find((h) => h.water.length)!
+	const s = makeSurface('x', h, 13, true)
+	const [wx, wy] = h.water[0].reduce(([x, y], p) => [x + p[0] / h.water[0].length, y + p[1] / h.water[0].length], [0, 0])
+	assert.equal(s.lie(wx, wy), 'water', 'water centre')
+	const b: Ball = { x: wx, y: wy, vx: 2, vy: 0, z: 0.01, vz: -5 }
+	assert.equal(step(b, s, [1e3, 1e3], 1 / 240), 'lost', 'lost on landing')
 }
 // Cup: a slow ball dead at it drops; a fast one does not.
 {
