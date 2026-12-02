@@ -61,6 +61,7 @@ for (const h of courses[1].holes) {
 			assert.ok(Math.hypot(...slope(s, ...pin)) <= 0.03, `${c.id} ${h.n} pin on a gentle spot`)
 			const b: Ball = { x: ball[0], y: ball[1], vx: 0, vy: 0 }
 			assert.equal(simulate(b, s, [1e3, 1e3]), 'stopped', `${c.id} ${h.n} ball rests at the start`)
+			assert.ok(Math.hypot(b.x - ball[0], b.y - ball[1]) < 0.01, `${c.id} ${h.n} ball stays on its spot`)
 		}
 	}
 }

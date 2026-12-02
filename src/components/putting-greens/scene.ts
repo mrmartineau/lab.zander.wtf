@@ -543,9 +543,12 @@ export class GreenScene {
 		this.frameAddress(false)
 	}
 
-	/** No more putts on this hole (it was picked up). */
+	/** No more putts on this hole (picked up, or a new course is loading). Stops a roll, so it can't report. */
 	lock() {
 		this.canPutt = false
+		this.rolling = false
+		this.sinking = 0
+		this.state.vx = this.state.vy = 0
 		this.wake()
 	}
 
