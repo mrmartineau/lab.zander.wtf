@@ -162,6 +162,8 @@ for (const course of COURSES) {
 			n,
 			...(h.tags.name ? { name: h.tags.name } : {}),
 			par: parseInt(h.tags.par, 10) || null,
+			// The green's centre: the origin of its local metres (for LiDAR).
+			at: [+gr.c.lat.toFixed(7), +gr.c.lon.toFixed(7)],
 			area: Math.round(area(outline)),
 			outline,
 			approach: [+(from[0]).toFixed(1), +(from[1]).toFixed(1)],

@@ -1,7 +1,7 @@
 // Run: node --experimental-strip-types src/components/putting-greens/green.check.ts
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { type Ball, type CourseData, makeSurface, placeHole, rng, signedDist, simulate, speedFor, stimpDecel } from './green.ts'
+import { type Ball, type CourseData, makeSurface, placeHole, rng, sampleGrid, signedDist, simulate, slope, speedFor, stimpDecel } from './green.ts'
 
 const { courses } = JSON.parse(readFileSync(new URL('./greens.json', import.meta.url), 'utf8')) as { courses: CourseData[] }
 assert.equal(courses.length, 4)
@@ -46,5 +46,23 @@ for (const h of courses[1].holes) {
 	const { ball } = placeHole(h.outline, rng(7))
 	const b: Ball = { x: ball[0], y: ball[1], vx: 0, vy: 0 }
 	assert.equal(simulate(b, s, [1e3, 1e3]), 'stopped', `hole ${h.n} settles`)
+}
+// LiDAR: the sampler interpolates, and pins go on spots of 3% or less.
+{
+	const g = { x0: 0, y0: 0, step: 2, w: 2, h: 2, z: [0, 100, 200, 300] }
+	assert.ok(Math.abs(sampleGrid(g, 1, 1) - 1.5) < 1e-9, 'bilinear centre')
+	assert.ok(Math.abs(sampleGrid(g, 9, -9) - 1) < 1e-3, 'clamped corner')
+	for (const c of courses) {
+		const lidar = JSON.parse(readFileSync(new URL(`./lidar/${c.id}.json`, import.meta.url), 'utf8')).holes
+		for (const h of c.holes) {
+			h.lidar = lidar[h.n]
+			const s = makeSurface(c.id, h, c.stimp)
+			const { pin, ball } = placeHole(h.outline, rng(3), s)
+			assert.ok(Math.hypot(...slope(s, ...pin)) <= 0.03, `${c.id} ${h.n} pin on a gentle spot`)
+			const b: Ball = { x: ball[0], y: ball[1], vx: 0, vy: 0 }
+			assert.equal(simulate(b, s, [1e3, 1e3]), 'stopped', `${c.id} ${h.n} ball rests at the start`)
+			assert.ok(Math.hypot(b.x - ball[0], b.y - ball[1]) < 0.01, `${c.id} ${h.n} ball stays on its spot`)
+		}
+	}
 }
 console.log('green.check ok')

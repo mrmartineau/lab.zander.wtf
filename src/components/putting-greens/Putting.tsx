@@ -1,12 +1,29 @@
 /** @jsxImportSource solid-js */
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js'
 import data from './greens.json'
-import { type CourseData, type Pt, hash, placeHole, rng } from './green'
+import { type CourseData, type HoleData, type Pt, hash, placeHole, rng } from './green'
 import { Dialog, DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@mrmartineau/zui/solid'
 import { GreenScene } from './scene'
 import './putting-greens.css'
 
 const COURSES = (data as unknown as { courses: CourseData[] }).courses
+// Surveyed heights per course, loaded when the course is first played.
+type Lidar = { holes: Record<string, HoleData['lidar']> }
+const LIDAR = import.meta.glob<Lidar>('./lidar/*.json', { import: 'default' })
+// Per course: the pending load, or true once the heights are in.
+const lidarState = new Map<string, Promise<void> | true>()
+async function loadLidar(c: CourseData) {
+	const load = LIDAR[`./lidar/${c.id}.json`]
+	try {
+		if (load) {
+			const { holes } = await load()
+			for (const h of c.holes) h.lidar = holes[h.n]
+		}
+	} catch {
+		// Keep the generated contours if the file fails to load.
+	}
+	lidarState.set(c.id, true)
+}
 const TOUCH = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
 const MAX_PUTTS = 8 // a hole is picked up at this many
 const HOLES = 18
@@ -119,10 +136,19 @@ export default function Putting() {
 	function setUp() {
 		if (!scene) return
 		const c = course()
+		if (lidarState.get(c.id) !== true) {
+			// Nothing on the old hole counts while the heights load.
+			scene.lock()
+			setPutts(0)
+			setHoled(false)
+			setRolling(false)
+			if (!lidarState.has(c.id)) lidarState.set(c.id, loadLidar(c).then(() => course() === c && setUp()))
+			return
+		}
 		const h = hole()
 		scene.load(c, h)
 		const seed = mode() === 'round' ? hash(`${roundSeed()}-${c.id}-${h.n}`) : Math.floor(Math.random() * 1e9)
-		const { pin, ball, distance } = placeHole(h.outline, rng(seed))
+		const { pin, ball, distance } = placeHole(h.outline, rng(seed), scene.surface)
 		scene.place(pin, ball)
 		lastSpot = ball
 		setPutts(0)
@@ -511,7 +537,9 @@ export default function Putting() {
 							<dd>This help</dd>
 						</dl>
 					</Show>
-					<p class="pg-muted">Green shapes, bunkers and trees are real. The slopes on each green are made up.</p>
+					<p class="pg-muted">
+						Green shapes, bunkers and trees are real. The slopes come from LiDAR surveys.
+					</p>
 				</DialogBody>
 				<DialogFooter>
 					<button class="zui-button zui-button-color-accent" type="button" onClick={closeHelp}>
@@ -560,7 +588,14 @@ export default function Putting() {
 					<h2>Leaderboard · {course().name}</h2>
 					<Board />
 					<p class="pg-credit pg-muted">
-						Green shapes, bunkers and trees © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors. Contours are made up.
+						Green shapes, bunkers and trees © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors.{' '}
+						{course().id === 'birkdale' ? (
+							<>Slopes contain Environment Agency information © Environment Agency and/or database right.</>
+						) : (
+							<>
+								Slopes from <a href="https://www.usgs.gov/3d-elevation-program" target="_blank" rel="noopener">USGS 3DEP</a> LiDAR.
+							</>
+						)}
 					</p>
 				</DialogBody>
 			</Dialog>
