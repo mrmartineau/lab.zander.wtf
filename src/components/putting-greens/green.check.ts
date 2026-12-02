@@ -1,7 +1,7 @@
 // Run: node --experimental-strip-types src/components/putting-greens/green.check.ts
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { type Ball, type CourseData, makeSurface, placeHole, rng, sampleGrid, signedDist, simulate, slope, speedFor, stimpDecel } from './green.ts'
+import { type Ball, type CourseData, chipFor, makeSurface, placeHole, rng, sampleGrid, signedDist, simulate, slope, speedFor, stimpDecel } from './green.ts'
 
 const { courses } = JSON.parse(readFileSync(new URL('./greens.json', import.meta.url), 'utf8')) as { courses: CourseData[] }
 assert.equal(courses.length, 4)
@@ -31,6 +31,26 @@ assert.ok(Math.abs(stimpDecel(13) - 0.42) < 0.01)
 	const b: Ball = { x: 0, y: 0, vx: speedFor(flat, 3), vy: 0 }
 	assert.equal(simulate(b, flat, [100, 100]), 'stopped')
 	assert.ok(Math.abs(b.x - 3) < 0.1, `speedFor ${b.x}`)
+}
+// chipFor matches: a chip carries about 40% of d (a bunker shot about 60%) and stops about d away.
+for (const [lie, share] of [['fairway', 0.4], ['bunker', 0.6]] as const)
+for (const d of [3, 6, 10]) {
+	const { h, vz } = chipFor(flat, d, lie)
+	const b: Ball = { x: 0, y: 0, vx: h, vy: 0, vz }
+	let landed = 0
+	for (let t = 0; t < 60 && !landed; t += 1 / 240) {
+		simulate(b, flat, [100, 100], 1 / 240, 1 / 240)
+		if (b.bounced) landed = b.x
+	}
+	assert.ok(Math.abs(landed / d - share) < 0.05, `${lie} ${d} carry ${landed}`)
+	assert.equal(simulate(b, flat, [100, 100]), 'stopped')
+	assert.ok(Math.abs(b.x - d) < d * 0.05, `${lie} ${d} total ${b.x}`)
+}
+// A chip flies over the cup rather than dropping in.
+{
+	const { h, vz } = chipFor(flat, 10, 'rough')
+	const b: Ball = { x: start.pin[0] - 1, y: start.pin[1], vx: h, vy: 0, vz }
+	assert.notEqual(simulate(b, flat, start.pin), 'holed')
 }
 // Cup: a slow ball dead at it drops; a fast one does not.
 {

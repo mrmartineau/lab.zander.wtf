@@ -291,11 +291,38 @@ export interface Ball {
 	y: number
 	vx: number
 	vy: number
+	/** Height above the ground and climb speed, while a chip is in the air. */
+	z?: number
+	vz?: number
+	/** The chip has landed once: the next landing ends the bounce. */
+	bounced?: boolean
 }
 export type Roll = 'rolling' | 'stopped' | 'holed' | 'lost'
 
 /** Speed that rolls a ball `d` metres on a flat green: the putter's power scale. */
 export const speedFor = (s: Surface, d: number) => Math.sqrt(2 * s.friction * d)
+
+/** Off the green and the fringe the ball is chipped, not putted. */
+export const isChip = (lie: Lie) => lie !== 'green' && lie !== 'fringe'
+
+const deg = (d: number) => Math.tan((d * Math.PI) / 180)
+const LOFT: Partial<Record<Lie, number>> = { bunker: deg(60) } // a splash out of sand flies higher
+const CHIP_LOFT = deg(40)
+const BITE = 0.45 // share of the ground speed kept on landing
+const BOUNCE = 0.2 // share of the fall speed kept for the one hop
+
+/**
+ * Launch for a chip from `lie` that carries, hops once and runs out to `d`
+ * metres on a flat green. With t the loft's tangent: flight 2h²t/G, hop
+ * 2h²·BITE·BOUNCE·t/G and roll (h·BITE)²/2f all scale with h², so h comes
+ * straight from d.
+ */
+export function chipFor(s: Surface, d: number, lie: Lie) {
+	const t = LOFT[lie] ?? CHIP_LOFT
+	const k = ((2 * t) / G) * (1 + BITE * BOUNCE) + (BITE * BITE) / (2 * s.friction)
+	const h = Math.sqrt(d / k)
+	return { h, vz: h * t }
+}
 
 const CAPTURE = 1.3 // m/s: faster than this and the ball lips out
 // A ball at rest sits down in the grass: it takes more slope to start it
@@ -309,6 +336,24 @@ const STATIC = 1.6
  * went in water or ran far off the green.
  */
 export function step(b: Ball, s: Surface, pin: Pt, dt: number, rand = Math.random): Roll {
+	if (b.z || b.vz) {
+		// In the air: no slope, no friction, no cup. Height is above the ground below.
+		b.x += b.vx * dt
+		b.y += b.vy * dt
+		b.z = (b.z ?? 0) + b.vz! * dt - (G * dt * dt) / 2
+		b.vz! -= G * dt
+		if (b.z <= 0) {
+			b.z = 0
+			if (b.bounced) b.vz = 0
+			else {
+				b.bounced = true
+				b.vz = -b.vz! * BOUNCE
+				b.vx *= BITE
+				b.vy *= BITE
+			}
+		}
+		return 'rolling'
+	}
 	const [gx, gy] = slope(s, b.x, b.y)
 	const ax = -G * ROLL * gx
 	const ay = -G * ROLL * gy
