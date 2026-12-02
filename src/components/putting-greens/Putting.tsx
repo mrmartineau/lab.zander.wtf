@@ -71,8 +71,9 @@ export default function Putting() {
 	const [putts, setPutts] = createSignal(0)
 	// Once this hole has a chip or a bunker shot in it, the count is shots, not putts.
 	const [chipped, setChipped] = createSignal(false)
-	// The same for the round's total.
-	const [roundChipped, setRoundChipped] = createSignal(false)
+	// Which holes on the card had a chip: the round's total says shots if any did.
+	const [chips, setChips] = createSignal<boolean[]>(Array(HOLES).fill(false))
+	const roundChipped = () => chips().some(Boolean)
 	const [card, setCard] = createSignal<(number | null)[]>(Array(HOLES).fill(null))
 	const [roundSeed, setRoundSeed] = createSignal(Math.floor(Math.random() * 1e9))
 	const [holed, setHoled] = createSignal(false)
@@ -179,7 +180,7 @@ export default function Putting() {
 		store.set('putting-course', COURSES[idx].id)
 		setMode('round')
 		setCard(Array(HOLES).fill(null))
-		setRoundChipped(false)
+		setChips(Array(HOLES).fill(false))
 		setRoundSeed(Math.floor(Math.random() * 1e9))
 		setFinished(false)
 		setDoneOpen(false)
@@ -201,6 +202,7 @@ export default function Putting() {
 		setHoled(true)
 		if (mode() !== 'round') return
 		setCard((c) => c.map((v, i) => (i === holeIdx() ? n : v)))
+		setChips((c) => c.map((v, i) => (i === holeIdx() ? chipped() : v)))
 		if (holeIdx() === HOLES - 1) {
 			setFinished(true)
 			setDoneOpen(true)
@@ -215,7 +217,6 @@ export default function Putting() {
 				if (chip) {
 					playChip()
 					setChipped(true)
-					setRoundChipped(true)
 				} else playHit()
 				setPutts((p) => p + 1)
 				setRolling(true)
