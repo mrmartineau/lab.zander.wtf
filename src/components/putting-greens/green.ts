@@ -344,6 +344,13 @@ export function step(b: Ball, s: Surface, pin: Pt, dt: number, rand = Math.rando
 		b.vz! -= G * dt
 		if (b.z <= 0) {
 			b.z = 0
+			// Landed in the cup on the fly: the ground step only drops balls rolling in from outside it.
+			if (Math.hypot(b.x - pin[0], b.y - pin[1]) < CUP_R) {
+				b.x = pin[0]
+				b.y = pin[1]
+				b.vx = b.vy = b.vz = 0
+				return 'holed'
+			}
 			if (b.bounced) b.vz = 0
 			else {
 				b.bounced = true

@@ -52,6 +52,11 @@ for (const d of [3, 6, 10]) {
 	const b: Ball = { x: start.pin[0] - 1, y: start.pin[1], vx: h, vy: 0, vz }
 	assert.notEqual(simulate(b, flat, start.pin), 'holed')
 }
+// A chip that comes down in the cup stays in.
+{
+	const b: Ball = { x: start.pin[0], y: start.pin[1], vx: 2, vy: 0, z: 0.01, vz: -3 }
+	assert.equal(simulate(b, flat, start.pin), 'holed')
+}
 // Cup: a slow ball dead at it drops; a fast one does not.
 {
 	const pin = start.pin
