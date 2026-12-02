@@ -366,7 +366,7 @@ export default function Putting() {
 					</Show>
 					<Show when={finished() && !doneOpen()}>
 						<button class="zui-button zui-button-size-xs zui-button-color-accent" type="button" onClick={() => setDoneOpen(true)}>
-							Scorecard
+							Results
 						</button>
 					</Show>
 				</div>

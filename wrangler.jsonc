@@ -7,7 +7,7 @@
 		"directory": "./dist",
 		"binding": "ASSETS"
 	},
-	// Shared with zander.wtf, which owns the schema (zander.wtf-astro/migrations/reactions).
+	// Shared with zander.wtf, which owns the schema (astro-d1-reactions/migrations).
 	// Lab rows are stored under /lab/<slug> (src/pages/api/reactions.ts).
 	"d1_databases": [
 		{

@@ -4,7 +4,8 @@ let ctx: AudioContext | undefined
 function audio() {
 	try {
 		ctx ??= new AudioContext()
-		if (ctx.state === 'suspended') void ctx.resume()
+		// 'suspended' before a first gesture, 'interrupted' (Safari) after a call or device change.
+		if (ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume().catch(() => {}) // still blocked: stay silent
 		return ctx
 	} catch {
 		return undefined // no Web Audio: stay silent

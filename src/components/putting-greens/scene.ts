@@ -279,7 +279,8 @@ export class GreenScene {
 
 	/** Paint the lie map: rough, fairway, first cut, fringe, striped green, sand, water. */
 	private groundTexture() {
-		const px = MOBILE ? 2048 : 4096 // 160 m wide: 4096 is 25 px per metre, double the old 2048
+		// 160 m wide: desktop 4096 is 25 px per metre, up from 12 (1920 px). Mobile stays at 8 (1280 px).
+		const px = Math.min(MOBILE ? WORLD * 8 : 4096, this.renderer.capabilities.maxTextureSize)
 		const k = px / WORLD
 		const cv = document.createElement('canvas')
 		cv.width = cv.height = px
