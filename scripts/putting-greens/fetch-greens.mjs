@@ -174,7 +174,8 @@ for (const course of COURSES) {
 		})
 	}
 	const missing = Array.from({ length: 18 }, (_, i) => i + 1).filter((n) => !byHole.has(n))
-	console.log(`${course.id}: ${outHoles.length} holes${missing.length ? `, missing ${missing.join(', ')}` : ''}`)
+	if (missing.length) throw new Error(`${course.id}: missing holes ${missing.join(', ')}`)
+	console.log(`${course.id}: ${outHoles.length} holes`)
 	const { osm, ...meta } = course
 	out.courses.push({ ...meta, holes: outHoles })
 }

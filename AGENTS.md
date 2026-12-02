@@ -130,7 +130,7 @@ Always run `npm run build` after changes to confirm the site compiles.
 ## Notes
 
 - The React and Solid integrations are installed. Both compile JSX, so
-  `astro.config.mjs` scopes them: Solid only handles `**/word-art/**`, `**/playground/**`, `**/shelf-planner/**` and `**/putting-greens/**`, React
+  `astro.config.mjs` scopes them: Solid only handles `**/word-art/**`, `**/playground/**`, `**/shelf-planner/**`, `**/putting-greens/**` and ZUI's Solid build (`**/@mrmartineau/zui/dist/solid/**`), React
   everything else — add new Solid paths to both filters. Solid files start with
   `/** @jsxImportSource solid-js */` because tsconfig defaults to React.
 - **Keep `README.md` up to date.** Whenever a change affects project structure,

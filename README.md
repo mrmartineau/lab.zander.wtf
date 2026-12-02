@@ -100,7 +100,7 @@ In an `.md` page, put the same keys in the YAML frontmatter block.
 - Pass `description` and `image` to `Layout` for meta and social tags. Extra
   head tags, such as JSON-LD, use `slot="head"`.
 - Both React and Solid integrations are installed. They both compile JSX, so
-  `astro.config.mjs` scopes them: Solid only handles `**/word-art/**`, `**/playground/**`, `**/shelf-planner/**` and `**/putting-greens/**`, React
+  `astro.config.mjs` scopes them: Solid only handles `**/word-art/**`, `**/playground/**`, `**/shelf-planner/**`, `**/putting-greens/**` and ZUI's Solid build (`**/@mrmartineau/zui/dist/solid/**`), React
   handles everything else. Add new Solid paths to both filters. Solid files
   also start with `/** @jsxImportSource solid-js */` (tsconfig defaults to React).
 

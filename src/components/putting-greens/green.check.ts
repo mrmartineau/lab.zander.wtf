@@ -29,7 +29,7 @@ assert.ok(Math.abs(stimpDecel(13) - 0.42) < 0.01)
 // speedFor matches: a ball hit for 3 m stops about 3 m away.
 {
 	const b: Ball = { x: 0, y: 0, vx: speedFor(flat, 3), vy: 0 }
-	simulate(b, flat, [100, 100])
+	assert.equal(simulate(b, flat, [100, 100]), 'stopped')
 	assert.ok(Math.abs(b.x - 3) < 0.1, `speedFor ${b.x}`)
 }
 // Cup: a slow ball dead at it drops; a fast one does not.
@@ -45,6 +45,6 @@ for (const h of courses[1].holes) {
 	const s = makeSurface('aronimink', h, 12)
 	const { ball } = placeHole(h.outline, rng(7))
 	const b: Ball = { x: ball[0], y: ball[1], vx: 0, vy: 0 }
-	assert.notEqual(simulate(b, s, [1e3, 1e3]), 'rolling', `hole ${h.n} settles`)
+	assert.equal(simulate(b, s, [1e3, 1e3]), 'stopped', `hole ${h.n} settles`)
 }
 console.log('green.check ok')

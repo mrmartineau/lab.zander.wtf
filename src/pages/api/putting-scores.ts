@@ -17,7 +17,7 @@ const json = (body: unknown, status = 200) => Response.json(body, { status, head
 
 async function board(db: D1Database, course: string) {
 	const { results } = await db
-		.prepare('SELECT name, putts, country, created_at AS at FROM putting_scores WHERE course = ? ORDER BY putts, created_at LIMIT ?')
+		.prepare('SELECT name, putts, country, created_at AS at FROM putting_scores WHERE course = ? ORDER BY putts, created_at, id LIMIT ?')
 		.bind(course, TOP)
 		.all()
 	return { scores: results }

@@ -400,9 +400,11 @@ export class GreenScene {
 			!h.water.some((w) => inside(p, w))
 		const spots: Pt[] = h.trees.filter((p) => okSpot(p, 4))
 		for (const w of h.woods) {
+			// Some woods run for a kilometre; only scan the part inside the square.
 			const b = bounds(w)
-			for (let x = b.x0; x < b.x1; x += 6)
-				for (let y = b.y0; y < b.y1; y += 6) {
+			const e = WORLD / 2
+			for (let x = Math.max(b.x0, -e); x < Math.min(b.x1, e); x += 6)
+				for (let y = Math.max(b.y0, -e); y < Math.min(b.y1, e); y += 6) {
 					const p: Pt = [x + (r() - 0.5) * 4, y + (r() - 0.5) * 4]
 					if (inside(p, w) && okSpot(p)) spots.push(p)
 				}

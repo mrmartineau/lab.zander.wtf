@@ -13,12 +13,21 @@ export const tags = ['game', 'golf', '3d', 'solid']
 <Layout title="Putting Greens: putt the 2026 major championship greens — lab.zander.wtf" {description} lockZoom>
 	<main class="pg-page">
 		<h1 class="sr-only">Putting Greens</h1>
-		<Putting client:only="solid-js" />
+		<Putting client:only="solid-js">
+			<p slot="fallback" class="pg-loading">Loading the greens…</p>
+		</Putting>
 	</main>
 </Layout>
 
 <style>
 	.pg-page {
 		display: block;
+	}
+	.pg-loading {
+		display: grid;
+		place-items: center;
+		min-height: 60dvh;
+		color: var(--color-text);
+		opacity: 0.6;
 	}
 </style>

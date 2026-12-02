@@ -194,7 +194,8 @@ export default function Putting() {
 					else if (lie !== 'green') flash({ text: `On the ${lie}`, tone: 'info' })
 				}
 				const [px, py] = scene!.pinPos
-				setToPin(Math.hypot(at[0] - px, at[1] - py))
+				const [x, y] = state === 'lost' ? lastSpot : at
+				setToPin(Math.hypot(x - px, y - py))
 				if (putts() >= MAX_PUTTS) {
 					scene!.lock()
 					flash({ text: `Picked up: ${MAX_PUTTS}`, tone: 'bad', next: true })
@@ -246,13 +247,16 @@ export default function Putting() {
 
 	// --- leaderboard ---------------------------------------------------------
 	async function loadBoard() {
+		const id = course().id
 		setBoard(null)
 		setBoardError(false)
 		try {
-			const r = await fetch(`/api/putting-scores?course=${course().id}`)
+			const r = await fetch(`/api/putting-scores?course=${id}`)
 			if (!r.ok) throw new Error()
-			setBoard(((await r.json()) as { scores: Score[] }).scores)
+			const { scores } = (await r.json()) as { scores: Score[] }
+			if (id === course().id) setBoard(scores)
 		} catch {
+			if (id !== course().id) return
 			setBoard([])
 			setBoardError(true)
 		}
@@ -265,14 +269,18 @@ export default function Putting() {
 		if (!n) return
 		store.set('putting-name', n)
 		setSubmitted('sending')
+		const id = course().id
 		try {
 			const r = await fetch('/api/putting-scores', {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ course: course().id, name: n, holes: card(), visitor: visitorId() }),
+				body: JSON.stringify({ course: id, name: n, holes: card(), visitor: visitorId() }),
 			})
 			if (!r.ok) throw new Error()
-			setBoard(((await r.json()) as { scores: Score[] }).scores)
+			const { scores } = (await r.json()) as { scores: Score[] }
+			// A new round started while this was in flight: leave it alone.
+			if (id !== course().id) return
+			setBoard(scores)
 			setBoardError(false)
 			setSubmitted('done')
 		} catch {
