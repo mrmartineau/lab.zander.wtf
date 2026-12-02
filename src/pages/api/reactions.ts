@@ -1,5 +1,5 @@
 // Hearts and views for lab pages, kept in zander.wtf's reactions database
-// (REACTIONS_DB, schema in zander.wtf-astro/migrations/reactions). Every row
+// (REACTIONS_DB, schema in astro-d1-reactions/migrations). Every row
 // is stored under /lab/<slug>, so lab rows never mix with zander.wtf pages.
 // The page POSTs one action and gets the item's counts back.
 // A visitor is a random id the browser keeps in localStorage: views are unique

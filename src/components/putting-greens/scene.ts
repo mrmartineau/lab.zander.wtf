@@ -79,10 +79,10 @@ export class GreenScene {
 	/** Line on the screen from where the press started to the pointer: the pull. */
 	private pull = document.createElement('div')
 	private pulling = false
-	private onKey = (_: KeyboardEvent) => {}
-	private onKeyUp = (_: KeyboardEvent) => {}
-	private onBlur = () => {}
-	/** Arrow keys held down: they walk the camera round the green. */
+	private handleKey = (_: KeyboardEvent) => {}
+	private handleKeyUp = (_: KeyboardEvent) => {}
+	private handleBlur = () => {}
+	/** Arrow keys held down: they walk the camera around the green. */
 	private keys = new Set<string>()
 	private reaim: () => void = () => {}
 	private flag!: THREE.Mesh
@@ -279,8 +279,8 @@ export class GreenScene {
 
 	/** Paint the lie map: rough, fairway, first cut, fringe, striped green, sand, water. */
 	private groundTexture() {
-		const ppm = MOBILE ? 8 : 12
-		const px = Math.min(WORLD * ppm, 2048)
+		// 160 m wide: desktop 4096 is 25 px per metre, up from 12 (1920 px). Mobile stays at 8 (1280 px).
+		const px = Math.min(MOBILE ? WORLD * 8 : 4096, this.renderer.capabilities.maxTextureSize)
 		const k = px / WORLD
 		const cv = document.createElement('canvas')
 		cv.width = cv.height = px
@@ -874,7 +874,7 @@ export class GreenScene {
 				this.events.onAim(d)
 			}
 		}
-		// Arrow keys turn the camera mid-pull; the aim follows the camera.
+		// Arrow keys move the camera mid-pull; the aim follows the camera.
 		this.reaim = () => mode === 'putt' && updateAim(last)
 
 		el.addEventListener('contextmenu', (e) => e.preventDefault())
@@ -945,7 +945,7 @@ export class GreenScene {
 			up(e)
 		})
 		// Escape lets go of a putt without hitting it.
-		this.onKey = (e: KeyboardEvent) => {
+		this.handleKey = (e: KeyboardEvent) => {
 			if (e.key === 'Escape' && mode === 'putt') {
 				mode = null
 				clearAim()
@@ -960,14 +960,14 @@ export class GreenScene {
 				this.wake()
 			} else if (e.key === 'r' || e.key === 'R') this.frameAddress(false)
 		}
-		this.onKeyUp = (e: KeyboardEvent) => {
+		this.handleKeyUp = (e: KeyboardEvent) => {
 			this.keys.delete(e.key)
 			this.shiftHeld = e.shiftKey
 		}
-		this.onBlur = () => this.keys.clear()
-		addEventListener('keydown', this.onKey)
-		addEventListener('keyup', this.onKeyUp)
-		addEventListener('blur', this.onBlur)
+		this.handleBlur = () => this.keys.clear()
+		addEventListener('keydown', this.handleKey)
+		addEventListener('keyup', this.handleKeyUp)
+		addEventListener('blur', this.handleBlur)
 		el.addEventListener(
 			'wheel',
 			(e) => {
@@ -981,16 +981,26 @@ export class GreenScene {
 	}
 
 	/**
-	 * Arrow keys: left and right circle round the ball, up and down walk in
-	 * and out, and with Shift up and down raise and lower the view.
+	 * Arrow keys walk the camera: up and down go forward and back, left and
+	 * right step sideways. With Shift, up and down raise and lower the view.
 	 */
 	private walk(dt: number) {
 		const k = this.keys
-		const turn = (k.has('ArrowLeft') ? 1 : 0) - (k.has('ArrowRight') ? 1 : 0)
+		const side = (k.has('ArrowRight') ? 1 : 0) - (k.has('ArrowLeft') ? 1 : 0)
 		const fwd = (k.has('ArrowUp') ? 1 : 0) - (k.has('ArrowDown') ? 1 : 0)
-		this.view.yaw += turn * 1.4 * dt
-		if (this.shiftHeld) this.view.pitch = THREE.MathUtils.clamp(this.view.pitch + fwd * 0.9 * dt, 0.05, 1.5)
-		else this.view.dist = THREE.MathUtils.clamp(this.view.dist * Math.exp(-fwd * 1.2 * dt), 1.2, 140)
+		const v = this.view
+		if (this.shiftHeld) {
+			v.pitch = THREE.MathUtils.clamp(v.pitch + fwd * 0.9 * dt, 0.05, 1.5)
+			return this.reaim()
+		}
+		// Forward is horizontal, away from the camera. Faster when further out.
+		const fx = -Math.sin(v.yaw)
+		const fz = -Math.cos(v.yaw)
+		const speed = Math.max(2, v.dist * 0.6) * dt
+		const lim = WORLD / 2 - 1
+		v.target.x = THREE.MathUtils.clamp(v.target.x + (fx * fwd - fz * side) * speed, -lim, lim)
+		v.target.z = THREE.MathUtils.clamp(v.target.z + (fz * fwd + fx * side) * speed, -lim, lim)
+		v.target.y = this.surface.height(v.target.x, -v.target.z)
 		this.reaim()
 	}
 	private shiftHeld = false
@@ -1101,9 +1111,9 @@ export class GreenScene {
 		this.renderer.domElement.remove()
 		this.target.remove()
 		this.pull.remove()
-		removeEventListener('keydown', this.onKey)
-		removeEventListener('keyup', this.onKeyUp)
-		removeEventListener('blur', this.onBlur)
+		removeEventListener('keydown', this.handleKey)
+		removeEventListener('keyup', this.handleKeyUp)
+		removeEventListener('blur', this.handleBlur)
 	}
 }
 
