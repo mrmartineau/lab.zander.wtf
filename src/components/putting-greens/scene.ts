@@ -82,7 +82,7 @@ export class GreenScene {
 	private onKey = (_: KeyboardEvent) => {}
 	private onKeyUp = (_: KeyboardEvent) => {}
 	private onBlur = () => {}
-	/** Arrow keys held down: they walk the camera round the green. */
+	/** Arrow keys held down: they walk the camera around the green. */
 	private keys = new Set<string>()
 	private reaim: () => void = () => {}
 	private flag!: THREE.Mesh
@@ -279,8 +279,7 @@ export class GreenScene {
 
 	/** Paint the lie map: rough, fairway, first cut, fringe, striped green, sand, water. */
 	private groundTexture() {
-		const ppm = MOBILE ? 8 : 12
-		const px = Math.min(WORLD * ppm, 2048)
+		const px = MOBILE ? 2048 : 4096 // 160 m wide: 4096 is 25 px per metre, double the old 2048
 		const k = px / WORLD
 		const cv = document.createElement('canvas')
 		cv.width = cv.height = px
@@ -843,7 +842,7 @@ export class GreenScene {
 				this.events.onAim(d)
 			}
 		}
-		// Arrow keys turn the camera mid-pull; the aim follows the camera.
+		// Arrow keys move the camera mid-pull; the aim follows the camera.
 		this.reaim = () => mode === 'putt' && updateAim(last)
 
 		el.addEventListener('contextmenu', (e) => e.preventDefault())
@@ -943,16 +942,26 @@ export class GreenScene {
 	}
 
 	/**
-	 * Arrow keys: left and right circle round the ball, up and down walk in
-	 * and out, and with Shift up and down raise and lower the view.
+	 * Arrow keys walk the camera: up and down go forward and back, left and
+	 * right step sideways. With Shift, up and down raise and lower the view.
 	 */
 	private walk(dt: number) {
 		const k = this.keys
-		const turn = (k.has('ArrowLeft') ? 1 : 0) - (k.has('ArrowRight') ? 1 : 0)
+		const side = (k.has('ArrowRight') ? 1 : 0) - (k.has('ArrowLeft') ? 1 : 0)
 		const fwd = (k.has('ArrowUp') ? 1 : 0) - (k.has('ArrowDown') ? 1 : 0)
-		this.view.yaw += turn * 1.4 * dt
-		if (this.shiftHeld) this.view.pitch = THREE.MathUtils.clamp(this.view.pitch + fwd * 0.9 * dt, 0.05, 1.5)
-		else this.view.dist = THREE.MathUtils.clamp(this.view.dist * Math.exp(-fwd * 1.2 * dt), 1.2, 140)
+		const v = this.view
+		if (this.shiftHeld) {
+			v.pitch = THREE.MathUtils.clamp(v.pitch + fwd * 0.9 * dt, 0.05, 1.5)
+			return this.reaim()
+		}
+		// Forward is horizontal, away from the camera. Faster when further out.
+		const fx = -Math.sin(v.yaw)
+		const fz = -Math.cos(v.yaw)
+		const speed = Math.max(2, v.dist * 0.6) * dt
+		const lim = WORLD / 2 - 1
+		v.target.x = THREE.MathUtils.clamp(v.target.x + (fx * fwd - fz * side) * speed, -lim, lim)
+		v.target.z = THREE.MathUtils.clamp(v.target.z + (fz * fwd + fx * side) * speed, -lim, lim)
+		v.target.y = this.surface.height(v.target.x, -v.target.z)
 		this.reaim()
 	}
 	private shiftHeld = false
