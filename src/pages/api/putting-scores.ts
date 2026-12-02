@@ -39,6 +39,10 @@ export const POST: APIRoute = async ({ request }) => {
 	if (!Array.isArray(holes) || holes.length !== 18 || !holes.every((n) => Number.isInteger(n) && n >= 1 && n <= MAX_PUTTS)) {
 		return json({ error: 'Invalid card' }, 400)
 	}
+	// A round takes minutes, so more than a few posts a minute from one IP is a script.
+	// Keyed by IP, not visitor: a script can make new visitor ids.
+	const ip = request.headers.get('cf-connecting-ip') ?? 'unknown'
+	if (!(await env.SCORES_LIMIT.limit({ key: ip })).success) return json({ error: 'Too many scores, try again soon' }, 429)
 	const putts = (holes as number[]).reduce((s, n) => s + n, 0)
 	const { country } = (request.cf ?? {}) as { country?: string }
 	await env.LAB_DB.prepare('INSERT INTO putting_scores (course, name, putts, holes, visitor, country) VALUES (?, ?, ?, ?, ?, ?)')
