@@ -2,8 +2,9 @@
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js'
 import data from './greens.json'
 import { type CourseData, type HoleData, type Pt, hash, placeHole, rng } from './green'
-import { Dialog, DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@mrmartineau/zui/solid'
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Dialog, DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@mrmartineau/zui/solid'
 import { GreenScene } from './scene'
+import { playHit, playHole } from './sound'
 import './putting-greens.css'
 
 const COURSES = (data as unknown as { courses: CourseData[] }).courses
@@ -42,7 +43,9 @@ const store = {
 	set: (k: string, v: string) => {
 		try {
 			localStorage.setItem(k, v)
-		} catch {}
+		} catch {
+			// Storage blocked (private window): the name just isn't remembered.
+		}
 	},
 }
 
@@ -194,6 +197,7 @@ export default function Putting() {
 	onMount(() => {
 		scene = new GreenScene(host, {
 			onStroke: () => {
+				playHit()
 				setPutts((p) => p + 1)
 				setRolling(true)
 				setNote(null)
@@ -203,6 +207,7 @@ export default function Putting() {
 				setRolling(false)
 				const n = putts()
 				if (state === 'holed') {
+					playHole()
 					const words = ['', 'One putt!', 'Two putts', 'Three putts', 'Four putts']
 					flash({ text: words[n] ?? `${n} putts`, tone: n <= 2 ? 'good' : 'info', next: true })
 					record(n)
@@ -231,7 +236,7 @@ export default function Putting() {
 		})
 		setUp()
 
-		const key = (e: KeyboardEvent) => {
+		const handleKeydown = (e: KeyboardEvent) => {
 			// Open dialogs keep their own keys; Escape closes them natively.
 			if ((e.target as HTMLElement).closest('input, select, textarea') || document.querySelector('dialog[open]')) return
 			if (e.key === '[') goHole(holeIdx() - 1)
@@ -242,14 +247,14 @@ export default function Putting() {
 			else if (e.key === '?' || e.key === 'h' || e.key === 'H') setHelp(!help())
 			else if ((e.key === 'f' || e.key === 'F') && canFull) toggleFull()
 		}
-		addEventListener('keydown', key)
-		const fs = () => setFull(Boolean(doc.fullscreenElement || doc.webkitFullscreenElement))
-		document.addEventListener('fullscreenchange', fs)
-		document.addEventListener('webkitfullscreenchange', fs)
+		addEventListener('keydown', handleKeydown)
+		const handleFullscreenChange = () => setFull(Boolean(doc.fullscreenElement || doc.webkitFullscreenElement))
+		document.addEventListener('fullscreenchange', handleFullscreenChange)
+		document.addEventListener('webkitfullscreenchange', handleFullscreenChange)
 		onCleanup(() => {
-			removeEventListener('keydown', key)
-			document.removeEventListener('fullscreenchange', fs)
-			document.removeEventListener('webkitfullscreenchange', fs)
+			removeEventListener('keydown', handleKeydown)
+			document.removeEventListener('fullscreenchange', handleFullscreenChange)
+			document.removeEventListener('webkitfullscreenchange', handleFullscreenChange)
 		})
 	})
 	onCleanup(() => scene?.dispose())
@@ -272,16 +277,20 @@ export default function Putting() {
 	}
 
 	// --- leaderboard ---------------------------------------------------------
+	let boardLoad: AbortController | undefined
 	async function loadBoard() {
 		const id = course().id
+		boardLoad?.abort()
+		boardLoad = new AbortController()
 		setBoard(null)
 		setBoardError(false)
 		try {
-			const r = await fetch(`/api/putting-scores?course=${id}`)
+			const r = await fetch(`/api/putting-scores?course=${id}`, { signal: boardLoad.signal })
 			if (!r.ok) throw new Error()
 			const { scores } = (await r.json()) as { scores: Score[] }
 			if (id === course().id) setBoard(scores)
-		} catch {
+		} catch (error) {
+			if (error instanceof DOMException && error.name === 'AbortError') return
 			if (id !== course().id) return
 			setBoard([])
 			setBoardError(true)
@@ -358,7 +367,7 @@ export default function Putting() {
 			<div class="pg-canvas" ref={host} />
 
 			<div class="pg-hud pg-hud-top">
-				<button class="pg-panel pg-info" type="button" onClick={() => setMenu(true)} aria-label="Courses, holes and leaderboard">
+				<button class="pg-panel pg-info" type="button" onClick={() => setMenu(true)} aria-label="Scorecard, courses and leaderboard">
 					<span class="pg-course">
 						{course().name} <span class="pg-muted">· {course().major}</span>
 					</span>
@@ -383,7 +392,7 @@ export default function Putting() {
 					</Show>
 					<Show when={finished() && !doneOpen()}>
 						<button class="zui-button zui-button-size-xs zui-button-color-accent" type="button" onClick={() => setDoneOpen(true)}>
-							Scorecard
+							Results
 						</button>
 					</Show>
 				</div>
@@ -448,9 +457,9 @@ export default function Putting() {
 						<i class="ph ph-question" aria-hidden="true" />
 						<span>Help</span>
 					</button>
-					<button class="zui-button zui-button-variant-ghost" type="button" onClick={() => setMenu(true)} title="Courses and leaderboard">
-						<i class="ph ph-list" aria-hidden="true" />
-						<span>Menu</span>
+					<button class="zui-button zui-button-variant-ghost" type="button" onClick={() => setMenu(true)} title="Scorecard, courses and leaderboard">
+						<i class="ph ph-clipboard-text" aria-hidden="true" />
+						<span>Scorecard</span>
 					</button>
 				</div>
 			</div>
@@ -468,36 +477,51 @@ export default function Putting() {
 						a hole, so 36 for a round.
 					</p>
 
-					<h3>Putting</h3>
-					<ul>
-						<li>{TOUCH ? 'Put a finger anywhere' : 'Press the left button anywhere'}, then pull back. The putt goes the opposite way, like a slingshot.</li>
-						<li>The further you pull, the harder you hit. The meter shows how far the ball would roll on a flat green.</li>
-						<li>Let go to putt. {TOUCH ? 'Slide back to where you started' : 'Press Escape or slide back to where you started'} to cancel.</li>
-						<li>Keep putting from where the ball stops until it drops.</li>
-					</ul>
-
-					<h3>Reading the green</h3>
-					<ul>
-						<li>Greens slope, so the ball curves downhill as it slows. Aim above the hole to allow for it.</li>
-						<li>
-							<strong>Slope</strong> shows arrows that point downhill. Longer, warmer arrows are steeper. <strong>Top</strong> shows the
-							whole green from above.
-						</li>
-						<li>Augusta's greens are the fastest, Royal Birkdale's the slowest.</li>
-					</ul>
-
-					<h3>Penalties</h3>
-					<ul>
-						<li>The fringe, rough and bunkers slow the ball hard. You play on from there.</li>
-						<li>In the water, or more than 12 m off the green: one penalty putt, then you replay from the same spot.</li>
-						<li>After 8 putts the ball is picked up and you score 8.</li>
-					</ul>
-
-					<h3>Rounds and free play</h3>
-					<ul>
-						<li>Picking a course in the Menu starts an 18-hole round. Finish it to post your score to the leaderboard.</li>
-						<li>Free play lets you jump to any hole and get a new ball position. Free play scores don't count.</li>
-					</ul>
+					<Accordion>
+						<AccordionItem open>
+							<AccordionTrigger>Putting</AccordionTrigger>
+							<AccordionContent>
+						<ul>
+							<li>{TOUCH ? 'Put a finger anywhere' : 'Press the left button anywhere'}, then pull back. The putt goes the opposite way, like a slingshot.</li>
+							<li>The further you pull, the harder you hit. The meter shows how far the ball would roll on a flat green.</li>
+							<li>Let go to putt. {TOUCH ? 'Slide back to where you started' : 'Press Escape or slide back to where you started'} to cancel.</li>
+							<li>Keep putting from where the ball stops until it drops.</li>
+						</ul>
+							</AccordionContent>
+						</AccordionItem>
+						<AccordionItem>
+							<AccordionTrigger>Reading the green</AccordionTrigger>
+							<AccordionContent>
+						<ul>
+							<li>Greens slope, so the ball curves downhill as it slows. Aim above the hole to allow for it.</li>
+							<li>
+								<strong>Slope</strong> shows arrows that point downhill. Longer, warmer arrows are steeper. <strong>Top</strong> shows the
+								whole green from above.
+							</li>
+							<li>Augusta's greens are the fastest, Royal Birkdale's the slowest.</li>
+						</ul>
+							</AccordionContent>
+						</AccordionItem>
+						<AccordionItem>
+							<AccordionTrigger>Penalties</AccordionTrigger>
+							<AccordionContent>
+						<ul>
+							<li>The fringe, rough and bunkers slow the ball hard. You play on from there.</li>
+							<li>In the water, or more than 12 m off the green: one penalty putt, then you replay from the same spot.</li>
+							<li>After 8 putts the ball is picked up and you score 8.</li>
+						</ul>
+							</AccordionContent>
+						</AccordionItem>
+						<AccordionItem>
+							<AccordionTrigger>Rounds and free play</AccordionTrigger>
+							<AccordionContent>
+						<ul>
+							<li>Picking a course in the Scorecard starts an 18-hole round. Finish it to post your score to the leaderboard.</li>
+							<li>Free play lets you jump to any hole and get a new ball position. Free play scores don't count.</li>
+						</ul>
+							</AccordionContent>
+						</AccordionItem>
+					</Accordion>
 
 					<h3>{TOUCH ? 'Looking around' : 'Controls'}</h3>
 					<Show
@@ -514,9 +538,9 @@ export default function Putting() {
 							<dt>Scroll</dt>
 							<dd>Zoom</dd>
 							<dt><kbd>←</kbd> <kbd>→</kbd></dt>
-							<dd>Walk round the putt</dd>
+							<dd>Step left and right</dd>
 							<dt><kbd>↑</kbd> <kbd>↓</kbd></dt>
-							<dd>Walk in and out</dd>
+							<dd>Walk forward and back</dd>
 							<dt><kbd>Shift</kbd> + <kbd>↑</kbd> <kbd>↓</kbd></dt>
 							<dd>Raise and lower the view</dd>
 							<dt><kbd>R</kbd></dt>
@@ -550,7 +574,7 @@ export default function Putting() {
 
 			<Dialog open={menu()} onClose={() => setMenu(false)} position={side()} class="pg-dlg" aria-labelledby="pg-menu-title">
 				<DialogHeader>
-					<DialogTitle id="pg-menu-title">Courses</DialogTitle>
+					<DialogTitle id="pg-menu-title">Scorecard and courses</DialogTitle>
 					<button class="zui-button zui-button-variant-ghost zui-button-icon zui-dialog-close" type="button" onClick={() => setMenu(false)} aria-label="Close">
 						<i class="ph ph-x" aria-hidden="true" />
 					</button>

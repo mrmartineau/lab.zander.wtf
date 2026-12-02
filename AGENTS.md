@@ -71,12 +71,12 @@ Every lab item gets a heart button and a view count in the lab bar
 get neither. The API is `src/pages/api/reactions.ts`, the only server-rendered
 route. It writes to zander.wtf's D1 database (`REACTIONS_DB`,
 `zander-wtf-reactions`), and stores every row under `/lab/<slug>` so the two
-sites stay apart. **The schema lives in zander.wtf-astro**
-(`migrations/reactions/`): never migrate it from here. For local dev, create
+sites stay apart. **The schema lives in astro-d1-reactions**
+(`migrations/`): never migrate it from here. For local dev, create
 the tables once in the local database:
 
 ```sh
-for f in ../zander.wtf-astro/migrations/reactions/*.sql; do pnpm exec wrangler d1 execute zander-wtf-reactions --local --file "$f"; done
+for f in ../astro-d1-reactions/migrations/*.sql; do pnpm exec wrangler d1 execute zander-wtf-reactions --local --file "$f"; done
 ```
 
 Open any page with `#admin=<REACTIONS_ADMIN_TOKEN>` once so your own views stop
