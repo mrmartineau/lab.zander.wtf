@@ -7,9 +7,10 @@ const RES = 320 // canvas pixels: sharp up to the map's largest size on a 2x scr
 
 /**
  * The green from above: the front (the approach side) at the bottom, the back
- * at the top. The ground is the scene's own painted lie map, turned and cropped.
+ * at the top, cropped to fit the green and where the hole starts. The ground is
+ * the scene's own painted lie map, turned and cropped.
  */
-export default function Minimap(props: { hole: HoleData; ground: HTMLCanvasElement; pin: Pt; ball: Pt; trail: Pt[][]; left: boolean }) {
+export default function Minimap(props: { hole: HoleData; ground: HTMLCanvasElement; pin: Pt; start: Pt; ball: Pt; trail: Pt[][]; left: boolean }) {
 	let canvas!: HTMLCanvasElement
 	const view = createMemo(() => {
 		const [ax, ay] = props.hole.approach
@@ -18,7 +19,7 @@ export default function Minimap(props: { hole: HoleData; ground: HTMLCanvasEleme
 		const fy = ay / l
 		// Map x is to the right of someone at the front facing the back; map y points to the front.
 		const to = ([x, y]: Pt): Pt => [-fy * x + fx * y, fx * x + fy * y]
-		const pts = props.hole.outline.map(to)
+		const pts = [...props.hole.outline, props.start].map(to)
 		const xs = pts.map((p) => p[0])
 		const ys = pts.map((p) => p[1])
 		const size = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) + PAD * 2

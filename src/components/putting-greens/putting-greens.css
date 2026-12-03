@@ -124,6 +124,87 @@
 	color: var(--color-theme);
 }
 
+/* Slope tip: a callout above the Slope button until it has been used. */
+.pg-tip-anchor {
+	position: relative;
+	display: flex;
+}
+.pg-tools .is-tipped {
+	box-shadow: 0 0 0 2px var(--color-accent);
+	animation: pg-nudge 1.6s ease-in-out infinite;
+}
+.pg-tip {
+	position: absolute;
+	bottom: calc(100% + var(--space-xs));
+	left: 50%;
+	translate: -50% 0;
+	display: flex;
+	align-items: center;
+	gap: var(--space-3xs);
+	width: max-content;
+	max-width: 13rem;
+	padding: var(--space-3xs) var(--space-3xs) var(--space-3xs) var(--space-xs);
+	border-radius: var(--radius-md);
+	background: var(--color-accent);
+	color: var(--color-theme);
+	box-shadow: var(--shadow-md);
+	font-size: var(--step--1);
+	line-height: 1.25;
+	animation: pg-pop 0.25s var(--ease-out, ease-out);
+}
+.pg-tip::after {
+	content: '';
+	position: absolute;
+	top: 100%;
+	left: 50%;
+	translate: -50% 0;
+	border: var(--space-3xs) solid transparent;
+	border-top-color: var(--color-accent);
+}
+.pg-tip-close {
+	display: grid;
+	place-items: center;
+	flex: none;
+	min-width: 32px;
+	min-height: 32px;
+	padding: 0;
+	border: 0;
+	border-radius: var(--radius-full);
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+.pg-tip-close:hover {
+	background: color-mix(in oklab, var(--color-theme) 20%, transparent);
+}
+@keyframes pg-nudge {
+	50% {
+		box-shadow: 0 0 0 5px color-mix(in oklab, var(--color-accent) 35%, transparent);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.pg-tools .is-tipped,
+	.pg-tip {
+		animation: none;
+	}
+}
+/* The same tip in the course picker. */
+.pg-pick-tip {
+	display: flex;
+	gap: var(--space-xs);
+	align-items: flex-start;
+	padding: var(--space-xs);
+	border-radius: var(--radius-md);
+	background: color-mix(in oklab, var(--color-accent) 12%, transparent);
+	border: var(--border-style) 1px color-mix(in oklab, var(--color-accent) 40%, transparent);
+}
+.pg-pick-tip i {
+	font-size: var(--step-2);
+	color: var(--color-accent);
+	flex: none;
+}
+
 .pg-power {
 	position: absolute;
 	top: 50%;

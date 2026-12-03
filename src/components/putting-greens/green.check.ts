@@ -32,19 +32,26 @@ assert.ok(Math.abs(stimpDecel(13) - 0.42) < 0.01)
 	assert.equal(simulate(b, flat, [100, 100]), 'stopped')
 	assert.ok(Math.abs(b.x - 3) < 0.1, `speedFor ${b.x}`)
 }
-// chipFor matches: a chip carries about 40% of d (a bunker shot about 60%) and stops about d away.
-for (const [lie, share] of [['fairway', 0.4], ['bunker', 0.6]] as const)
-for (const d of [3, 6, 10]) {
-	const { h, vz } = chipFor(flat, d, lie)
-	const b: Ball = { x: 0, y: 0, vx: h, vy: 0, vz }
-	let landed = 0
-	for (let t = 0; t < 60 && !landed; t += 1 / 240) {
-		simulate(b, flat, [100, 100], 1 / 240, 1 / 240)
-		if (b.bounced) landed = b.x
-	}
-	assert.ok(Math.abs(landed / d - share) < 0.05, `${lie} ${d} carry ${landed}`)
-	assert.equal(simulate(b, flat, [100, 100]), 'stopped')
-	assert.ok(Math.abs(b.x - d) < d * 0.05, `${lie} ${d} total ${b.x}`)
+// chipFor matches: a pitch carries most of the way, and with average backspin
+// stops about d away. A little spin runs on past d; a fair amount checks it short.
+for (const lie of ['fairway', 'bunker'] as const)
+for (const d of [5, 15]) {
+	const ends = Array.from({ length: 21 }, (_, i) => {
+		const { h, vz } = chipFor(flat, d, lie)
+		const b: Ball = { x: 0, y: 0, vx: h, vy: 0, vz, spin: i / 20 }
+		let landed = 0
+		for (let t = 0; t < 60 && !landed; t += 1 / 240) {
+			simulate(b, flat, [100, 100], 1 / 240, 1 / 240)
+			if (b.bounced) landed = b.x
+		}
+		assert.ok(landed / d > 0.75 && landed / d < 0.95, `${lie} ${d} carry ${landed}`)
+		assert.equal(simulate(b, flat, [100, 100]), 'stopped')
+		return b.x
+	})
+	const mean = ends.reduce((s, x) => s + x, 0) / ends.length
+	assert.ok(Math.abs(mean - d) < d * 0.05, `${lie} ${d} mean ${mean}`)
+	assert.ok(ends[0] > d * 1.05 && ends[0] < d * 1.3, `${lie} ${d} little spin ${ends[0]}`)
+	assert.ok(ends[20] > d * 0.85 && ends[20] < d * 0.97, `${lie} ${d} lots of spin ${ends[20]}`)
 }
 // A chip flies over the cup rather than dropping in.
 {
@@ -91,8 +98,10 @@ for (const h of courses[1].holes) {
 		for (const h of c.holes) {
 			h.lidar = lidar[h.n]
 			const s = makeSurface(c.id, h, c.stimp)
-			const { pin, ball } = placeHole(h.outline, rng(3), s)
+			const { pin, ball } = placeHole(h.outline, rng(3), s, h.approach)
 			assert.ok(Math.hypot(...slope(s, ...pin)) <= 0.03, `${c.id} ${h.n} pin on a gentle spot`)
+			const lie = s.lie(...ball)
+			assert.ok((lie === 'fairway' || lie === 'rough') && s.edge(...ball) >= 10 && s.edge(...ball) <= 20, `${c.id} ${h.n} ball starts off the green (${lie})`)
 			const b: Ball = { x: ball[0], y: ball[1], vx: 0, vy: 0 }
 			assert.equal(simulate(b, s, [1e3, 1e3]), 'stopped', `${c.id} ${h.n} ball rests at the start`)
 			assert.ok(Math.hypot(b.x - ball[0], b.y - ball[1]) < 0.01, `${c.id} ${h.n} ball stays on its spot`)
