@@ -541,7 +541,6 @@ export class GreenScene {
 	place(pin: Pt, ball: Pt) {
 		this.pin = pin
 		this.cup.position.set(pin[0], this.surface.height(pin[0], pin[1]) + 0.002, -pin[1])
-		this.flag.rotation.y = Math.atan2(-(ball[1] - pin[1]), ball[0] - pin[0]) + Math.PI / 2
 		this.setBall(ball)
 		this.frameAddress(true)
 	}
@@ -1113,6 +1112,14 @@ export class GreenScene {
 		this.applyCamera()
 		if (this.ball.visible) this.placeBallMesh()
 		this.placeTarget()
+
+		// The flag turns side-on to the camera, so the cloth never shows edge-on,
+		// and grows with distance like the ball. Its top stays at the top of the stick.
+		const fd = this.camera.position.distanceTo(this.cup.position)
+		const fs = THREE.MathUtils.clamp(fd / 12, 1, 2.5)
+		this.flag.rotation.y = Math.atan2(this.camera.position.x - this.cup.position.x, this.camera.position.z - this.cup.position.z)
+		this.flag.scale.setScalar(fs)
+		this.flag.position.y = 2.125 - 0.175 * fs
 
 		// Flag ripple and cloud drift.
 		const t = now / 1000
