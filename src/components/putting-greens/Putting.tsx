@@ -3,6 +3,7 @@ import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMou
 import data from './greens.json'
 import { type CourseData, type HoleData, type Pt, hash, placeHole, rng } from './green'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Dialog, DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@mrmartineau/zui/solid'
+import Minimap from './Minimap'
 import { GreenScene } from './scene'
 import { playChip, playHit, playHole, playLand } from './sound'
 import './putting-greens.css'
@@ -81,6 +82,19 @@ export default function Putting() {
 	const [aim, setAim] = createSignal<number | null>(null)
 	const [aimLeft, setAimLeft] = createSignal(false)
 	const [toPin, setToPin] = createSignal(0)
+	// The minimap's hole, painted ground and pin: null until the hole is placed.
+	const [map, setMap] = createSignal<{ hole: HoleData; ground: HTMLCanvasElement; pin: Pt } | null>(null)
+	const [ballAt, setBallAt] = createSignal<Pt>([0, 0])
+	// Every shot's path on this hole, the one rolling now last.
+	const [trail, setTrail] = createSignal<Pt[][]>([])
+	const extend = (p: Pt) =>
+		setTrail((t) => {
+			const path = t.at(-1)
+			if (!path) return t
+			const [x, y] = path.at(-1)!
+			// ponytail: a point every 25 cm, plenty at minimap scale
+			return Math.hypot(p[0] - x, p[1] - y) < 0.25 ? t : [...t.slice(0, -1), [...path, p]]
+		})
 	const [note, setNote] = createSignal<Note>(null)
 	const [top, setTop] = createSignal(false)
 	const [slopeOn, setSlopeOn] = createSignal(false)
@@ -158,6 +172,7 @@ export default function Putting() {
 			setChipped(false)
 			setHoled(false)
 			setRolling(false)
+			setMap(null)
 			if (!lidarState.has(c.id)) lidarState.set(c.id, loadLidar(c).then(() => course() === c && setUp()))
 			return
 		}
@@ -166,6 +181,9 @@ export default function Putting() {
 		const seed = mode() === 'round' ? hash(`${roundSeed()}-${c.id}-${h.n}`) : Math.floor(Math.random() * 1e9)
 		const { pin, ball, distance } = placeHole(h.outline, rng(seed), scene.surface)
 		scene.place(pin, ball)
+		setMap({ hole: h, ground: scene.ground, pin })
+		setBallAt(ball)
+		setTrail([])
 		lastSpot = ball
 		setPutts(0)
 		setChipped(false)
@@ -221,6 +239,11 @@ export default function Putting() {
 				setPutts((p) => p + 1)
 				setRolling(true)
 				setNote(null)
+				setTrail((t) => [...t, [scene!.ballPos]])
+			},
+			onMove: (p) => {
+				extend(p)
+				setBallAt(p)
 			},
 			onAim: (m, left) => {
 				setAim(m)
@@ -228,9 +251,11 @@ export default function Putting() {
 			},
 			onRest: (state, at) => {
 				setRolling(false)
+				extend(at)
 				const n = putts()
 				if (state === 'holed') {
 					playHole()
+					setBallAt(at)
 					const words = chipped() ? ['', '', 'Two shots', 'Three shots', 'Four shots'] : ['', 'One putt!', 'Two putts', 'Three putts', 'Four putts']
 					flash({ text: words[n] || `${n} ${chipped() ? 'shots' : 'putts'}`, tone: n <= 2 ? 'good' : 'info', next: true })
 					record(n)
@@ -250,6 +275,7 @@ export default function Putting() {
 				const [px, py] = scene!.pinPos
 				const [x, y] = state === 'lost' ? lastSpot : at
 				setToPin(Math.hypot(x - px, y - py))
+				setBallAt([x, y])
 				if (putts() >= MAX_PUTTS) {
 					scene!.lock()
 					flash({ text: `Picked up: ${MAX_PUTTS}`, tone: 'bad', next: true })
@@ -419,11 +445,12 @@ export default function Putting() {
 						</button>
 					</Show>
 				</div>
+				<Show when={map()}>{(m) => <Minimap hole={m().hole} ground={m().ground} pin={m().pin} ball={ballAt()} trail={trail()} left={aimLeft()} />}</Show>
 			</div>
 
 			<Show when={aim() != null}>
 				<div class="pg-power pg-panel" classList={{ 'is-right': aimLeft() }} aria-hidden="true">
-					<div class="pg-power-bar" style={{ height: `${Math.min(100, (aim()! / Math.max(20, toPin() * 1.6)) * 100)}%` }} />
+					<div class="pg-power-bar" style={{ 'clip-path': `inset(${100 - Math.min(100, (aim()! / Math.max(20, toPin() * 1.6)) * 100)}% 0 0 0)` }} />
 					<div class="pg-power-pin" style={{ bottom: `${Math.min(100, (toPin() / Math.max(20, toPin() * 1.6)) * 100)}%` }} />
 					<span>{fmtM(aim()!)} m</span>
 				</div>
