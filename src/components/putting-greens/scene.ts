@@ -515,7 +515,7 @@ export class GreenScene {
 			this.cup.add(m)
 		}
 		const stick = new THREE.Mesh(
-			new THREE.CylinderGeometry(0.0125, 0.0125, 2.13, 10).translate(0, 1.065, 0),
+			new THREE.CylinderGeometry(0.02, 0.02, 2.13, 10).translate(0, 1.065, 0),
 			new THREE.MeshStandardMaterial({ color: '#f5f5f2', roughness: 0.4 }),
 		)
 		stick.castShadow = true
@@ -530,7 +530,7 @@ export class GreenScene {
 				roughness: 0.8,
 			}),
 		)
-		this.flag.position.set(0.0125, 1.95, 0)
+		this.flag.position.set(0.02, 1.95, 0)
 		this.flag.castShadow = true
 		this.cup.add(this.flag)
 		this.holeGroup.add(this.cup)
@@ -1116,7 +1116,7 @@ export class GreenScene {
 		// The flag turns side-on to the camera, so the cloth never shows edge-on,
 		// and grows with distance like the ball. Its top stays at the top of the stick.
 		const fd = this.camera.position.distanceTo(this.cup.position)
-		const fs = THREE.MathUtils.clamp(fd / 12, 1, 2.5)
+		const fs = THREE.MathUtils.clamp(fd / 18, 1, 1.6)
 		this.flag.rotation.y = Math.atan2(this.camera.position.x - this.cup.position.x, this.camera.position.z - this.cup.position.z)
 		this.flag.scale.setScalar(fs)
 		this.flag.position.y = 2.125 - 0.175 * fs
