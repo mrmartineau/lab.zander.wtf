@@ -121,7 +121,8 @@
 }
 .pg-tools .is-on {
 	background: var(--color-accent);
-	color: var(--color-theme);
+	/* The accent is yellow in both themes, so its text is black in both. */
+	color: var(--color-black);
 }
 
 /* Slope tip: a callout above the Slope button until it has been used. */
@@ -146,7 +147,7 @@
 	padding: var(--space-3xs) var(--space-3xs) var(--space-3xs) var(--space-xs);
 	border-radius: var(--radius-md);
 	background: var(--color-accent);
-	color: var(--color-theme);
+	color: var(--color-black);
 	box-shadow: var(--shadow-md);
 	font-size: var(--step--1);
 	line-height: 1.25;
@@ -176,7 +177,7 @@
 	cursor: pointer;
 }
 .pg-tip-close:hover {
-	background: color-mix(in oklab, var(--color-theme) 20%, transparent);
+	background: color-mix(in oklab, var(--color-black) 15%, transparent);
 }
 @keyframes pg-nudge {
 	50% {
