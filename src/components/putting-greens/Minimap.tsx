@@ -40,7 +40,7 @@ export default function Minimap(props: { hole: HoleData; ground: HTMLCanvasEleme
 		ctx.drawImage(g, 0, 0)
 	})
 
-	// Off the map, the ball sits on its edge.
+	// Off the map, the ball and its path sit on its edge.
 	const at = (p: Pt) => {
 		const { to, x0, y0, size } = view()
 		const r = size * 0.035
@@ -58,7 +58,7 @@ export default function Minimap(props: { hole: HoleData; ground: HTMLCanvasEleme
 				<For each={props.trail}>
 					{(path, i) => (
 						<g classList={{ 'is-now': i() === props.trail.length - 1 }}>
-							<polyline class="pg-map-path" points={path.map((p) => view().to(p).join(',')).join(' ')} />
+							<polyline class="pg-map-path" points={path.map((p) => `${at(p).cx},${at(p).cy}`).join(' ')} />
 							<circle class="pg-map-ghost" cx={at(path[0]).cx} cy={at(path[0]).cy} r={at(path[0]).r * 0.55} />
 						</g>
 					)}
