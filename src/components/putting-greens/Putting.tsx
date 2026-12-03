@@ -2,7 +2,7 @@
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js'
 import data from './greens.json'
 import { type CourseData, type HoleData, type Pt, hash, isChip, placeHole, RULES_VERSION, rng } from './green'
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Dialog, DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@mrmartineau/zui/solid'
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Dialog, DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Popover } from '@mrmartineau/zui/solid'
 import Minimap from './Minimap'
 import { GreenScene } from './scene'
 import { playChip, playHit, playHole, playLand } from './sound'
@@ -60,7 +60,11 @@ function visitorId() {
 	return v
 }
 
-const fmtM = (m: number) => (m < 10 ? m.toFixed(1) : Math.round(m).toString())
+// The game runs in metres; distances show in yards, as golfers count them.
+const yd = (m: number) => {
+	const y = m * 1.0936
+	return `${y < 10 ? y.toFixed(1) : Math.round(y)} yd`
+}
 
 export default function Putting() {
 	let host!: HTMLDivElement
@@ -192,7 +196,7 @@ export default function Putting() {
 		setHoled(false)
 		setRolling(false)
 		setToPin(distance)
-		flash({ text: `Hole ${h.n}${h.name ? ` · ${h.name}` : ''} — ${fmtM(distance)} m from the ${scene.lieAt(ball)}`, tone: 'info' }, 3200)
+		flash({ text: `Hole ${h.n}${h.name ? ` · ${h.name}` : ''} — ${yd(distance)} from the ${scene.lieAt(ball)}`, tone: 'info' }, 3200)
 	}
 
 	function newRound(idx = courseIdx()) {
@@ -417,18 +421,32 @@ export default function Putting() {
 			<div class="pg-canvas" ref={host} />
 
 			<div class="pg-hud pg-hud-top">
-				<button class="pg-panel pg-info" type="button" onClick={() => setMenu(true)} aria-label="Scorecard, courses and leaderboard">
-					<span class="pg-course">
-						{course().name} <span class="pg-muted">· {course().major}</span>
-					</span>
-					<strong class="pg-hole">
-						Hole {hole().n}
-						<Show when={hole().name}> · {hole().name}</Show>
-					</strong>
+				<div class="pg-panel pg-info">
+					<button class="pg-info-open" type="button" onClick={() => setMenu(true)} aria-label="Scorecard, courses and leaderboard">
+						<span class="pg-course">
+							{course().name} <span class="pg-muted">· {course().major}</span>
+						</span>
+						<strong class="pg-hole">
+							Hole {hole().n}
+							<Show when={hole().name}> · {hole().name}</Show>
+						</strong>
+					</button>
 					<span class="pg-muted">
-						Par {hole().par ?? '–'} · {fmtM(toPin())} m to the pin · stimp {course().stimp}
+						Par {hole().par ?? '–'} · {yd(toPin())} to the pin ·{' '}
+						<button class="pg-stimp" type="button" popovertarget="pg-stimp-info" style={{ 'anchor-name': '--pg-stimp-info' }}>
+							stimp {course().stimp} <i class="ph ph-info" aria-hidden="true" />
+						</button>
 					</span>
-				</button>
+					<Popover id="pg-stimp-info" class="pg-stimp-info">
+						<strong>Stimp {course().stimp}</strong>
+						<p>The stimp reading is a gauge of how fast the greens are: the higher it is, the faster the ball rolls.</p>
+						<ul>
+							<li>8–10: a typical club course</li>
+							<li>11–12: a tour event</li>
+							<li>13–14: Augusta in Masters week</li>
+						</ul>
+					</Popover>
+				</div>
 				<div class="pg-panel pg-score" aria-live="polite">
 					<span class="pg-big">{putts()}</span>
 					<span class="pg-muted">{putts() === 1 ? 'shot' : 'shots'}</span>
@@ -452,8 +470,12 @@ export default function Putting() {
 			<Show when={aim() != null}>
 				<div class="pg-power pg-panel" classList={{ 'is-right': aimLeft() }} aria-hidden="true">
 					<div class="pg-power-bar" style={{ 'clip-path': `inset(${100 - Math.min(100, (aim()! / Math.max(20, toPin() * 1.6)) * 100)}% 0 0 0)` }} />
-					<div class="pg-power-pin" style={{ bottom: `${Math.min(100, (toPin() / Math.max(20, toPin() * 1.6)) * 100)}%` }} />
-					<span>{fmtM(aim()!)} m</span>
+					<div class="pg-power-pin" style={{ bottom: `${Math.min(100, (toPin() / Math.max(20, toPin() * 1.6)) * 100)}%` }}>
+						<span class="pg-power-label">
+							<i class="ph ph-flag-pennant" aria-hidden="true" /> Pin {yd(toPin())}
+						</span>
+					</div>
+					<span class="pg-power-aim">{yd(aim()!)}</span>
 				</div>
 			</Show>
 
@@ -575,8 +597,8 @@ export default function Putting() {
 							<AccordionContent>
 						<ul>
 							<li>{TOUCH ? 'Put a finger anywhere' : 'Press the left button anywhere'}, then pull back. The ball goes the opposite way, like a slingshot.</li>
-							<li>The further you pull, the harder you hit. The meter shows how far the ball would go on a flat green.</li>
-								<li>Off the green you pitch: the ball carries most of the way, hops once and stops. Every pitch has its own backspin. A little lets it run on a few metres; a fair amount checks it short, and sometimes draws it back.</li>
+							<li>The further you pull, the harder you hit. The meter shows how far the ball would go on a flat green. The white line marks the distance to the pin.</li>
+								<li>Off the green you pitch: the ball carries most of the way, hops once and stops. Every pitch has its own backspin. A little lets it run on a few yards; a fair amount checks it short, and sometimes draws it back.</li>
 							<li>Let go to play the shot. {TOUCH ? 'Slide back to where you started' : 'Press Escape or slide back to where you started'} to cancel.</li>
 							<li>Keep putting from where the ball stops until it drops.</li>
 						</ul>
@@ -601,7 +623,7 @@ export default function Putting() {
 						<ul>
 							<li>The fringe, rough and bunkers slow the ball hard. You play on from there.</li>
 							<li>Out of a bunker the ball goes higher and lands softer.</li>
-							<li>In the water, or more than 30 m off the green: one penalty shot, then you replay from the same spot.</li>
+							<li>In the water, or more than 33 yards off the green: one penalty shot, then you replay from the same spot.</li>
 							<li>After 8 shots the ball is picked up and you score 8.</li>
 						</ul>
 							</AccordionContent>

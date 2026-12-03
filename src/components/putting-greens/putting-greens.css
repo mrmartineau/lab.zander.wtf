@@ -59,11 +59,40 @@
 	display: grid;
 	gap: 0.1em;
 	padding: var(--space-2xs) var(--space-xs);
-	text-align: start;
-	font: inherit;
 	font-size: var(--step--1);
-	cursor: pointer;
 	max-width: min(34rem, 70vw);
+}
+.pg-info-open,
+.pg-stimp {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+}
+.pg-info-open {
+	display: grid;
+	gap: 0.1em;
+}
+.pg-stimp {
+	text-decoration: underline dotted;
+	text-underline-offset: 0.2em;
+}
+.pg-stimp-info {
+	/* Opens below the link and runs right from it; flips left near the right edge. */
+	position-area: block-end span-inline-end;
+	position-try-fallbacks: flip-inline;
+	width: min(21rem, calc(100vw - 2 * var(--space-xs)));
+	font-size: var(--step--1);
+	user-select: text;
+}
+.pg-stimp-info :is(p, ul) {
+	margin-block: var(--space-3xs) 0;
+}
+.pg-stimp-info ul {
+	padding-inline-start: 1.2em;
 }
 .pg-course,
 .pg-info .pg-muted {
@@ -213,7 +242,6 @@
 	translate: 0 -50%;
 	width: 2rem;
 	height: min(18rem, 50dvh);
-	overflow: hidden;
 	display: grid;
 	place-items: center;
 	pointer-events: none;
@@ -227,6 +255,7 @@
 .pg-power-bar {
 	position: absolute;
 	inset: 0;
+	border-radius: inherit;
 	background: linear-gradient(0deg, var(--color-green-400), var(--color-yellow-400), var(--color-red-500));
 	opacity: 0.8;
 }
@@ -237,7 +266,44 @@
 	translate: 0 50%;
 	background: var(--color-text);
 }
-.pg-power span {
+/* A label on the pin line, on the side away from the screen edge. */
+.pg-power-label {
+	position: absolute;
+	top: 50%;
+	left: calc(100% + var(--space-xs));
+	translate: 0 -50%;
+	display: flex;
+	align-items: center;
+	gap: var(--space-3xs);
+	padding: var(--space-3xs) var(--space-2xs);
+	border-radius: var(--radius-md);
+	background: var(--color-text);
+	color: var(--color-background);
+	font-size: var(--step--1);
+	font-weight: 600;
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+}
+.pg-power-label::before {
+	content: '';
+	position: absolute;
+	right: 100%;
+	top: 50%;
+	translate: 0 -50%;
+	border: var(--space-3xs) solid transparent;
+	border-right-color: var(--color-text);
+}
+.pg-power.is-right .pg-power-label {
+	left: auto;
+	right: calc(100% + var(--space-xs));
+}
+.pg-power.is-right .pg-power-label::before {
+	right: auto;
+	left: 100%;
+	border-right-color: transparent;
+	border-left-color: var(--color-text);
+}
+.pg-power-aim {
 	position: relative;
 	writing-mode: vertical-rl;
 	rotate: 180deg;
@@ -365,10 +431,14 @@
 	translate: -50% 0;
 	margin: 0;
 	padding: var(--space-3xs) var(--space-xs);
-	border-radius: var(--radius-full);
+	/* Wraps onto two even lines on a phone rather than running off the screen. */
+	width: max-content;
+	max-width: calc(100% - 2 * var(--space-xs));
+	border-radius: var(--radius-md);
 	background: var(--pg-glass);
 	font-size: var(--step--1);
-	white-space: nowrap;
+	text-align: center;
+	text-wrap: balance;
 	pointer-events: none;
 }
 
