@@ -20,7 +20,9 @@ import {
 	type Surface,
 	WORLD,
 	bounds,
+	chipFor,
 	hash,
+	isChip,
 	inside,
 	makeSurface,
 	rng,
@@ -49,12 +51,17 @@ const PALETTE = {
 }
 
 export interface SceneEvents {
-	/** The player struck a putt. */
-	onStroke(): void
+	/** The player struck a putt, or a chip from off the green. */
+	onStroke(chip: boolean): void
+	/** A chip came down, falling at `speed` m/s. */
+	onLand(speed: number): void
 	/** The ball finished rolling. */
 	onRest(state: Exclude<Roll, 'rolling'>, ball: Pt): void
-	/** While aiming: the flat-green roll the current pull would give, or null. */
-	onAim(metres: number | null): void
+	/**
+	 * While aiming: the flat-green roll the current pull would give, or null.
+	 * `left` is true when the pull started on the left half of the screen.
+	 */
+	onAim(metres: number | null, left?: boolean): void
 }
 
 interface Orbit {
@@ -548,7 +555,7 @@ export class GreenScene {
 		this.canPutt = false
 		this.rolling = false
 		this.sinking = 0
-		this.state.vx = this.state.vy = 0
+		this.state.vx = this.state.vy = this.state.vz = this.state.z = 0
 		this.wake()
 	}
 
@@ -573,7 +580,7 @@ export class GreenScene {
 		const { x, y } = this.state
 		const g = this.surface.height(x, y)
 		this.ball.scale.setScalar(s)
-		this.ball.position.set(x, g + BALL_R * s - this.sinking * 0.12, -y)
+		this.ball.position.set(x, g + (this.state.z ?? 0) + BALL_R * s - this.sinking * 0.12, -y)
 		this.ballShadow.scale.setScalar(s)
 		this.ballShadow.position.set(x, g + 0.004, -y)
 		this.ballShadow.visible = !this.sinking
@@ -595,12 +602,14 @@ export class GreenScene {
 		this.target.style.translate = `${((v.x + 1) / 2) * el.clientWidth}px ${((1 - v.y) / 2) * el.clientHeight}px`
 	}
 
-	private strike(vx: number, vy: number) {
+	private strike(vx: number, vy: number, vz = 0) {
 		this.state.vx = vx
 		this.state.vy = vy
+		this.state.vz = vz
+		this.state.bounced = false
 		this.rolling = true
 		this.canPutt = false
-		this.events.onStroke()
+		this.events.onStroke(vz > 0)
 		this.wake()
 	}
 
@@ -882,7 +891,7 @@ export class GreenScene {
 				const d = power ** 1.6 * max
 				aim = { vx: ux, vy: uy, d }
 				this.drawAim(ux, uy, Math.min(d, 6))
-				this.events.onAim(d)
+				this.events.onAim(d, start.x - r.left < r.width / 2)
 			}
 		}
 		// Arrow keys move the camera mid-pull; the aim follows the camera.
@@ -943,8 +952,15 @@ export class GreenScene {
 		const up = (e: PointerEvent) => {
 			pointers.delete(e.pointerId)
 			if (mode === 'putt' && aim) {
-				const v = speedFor(this.surface, aim.d)
-				this.strike(aim.vx * v, aim.vy * v)
+				// Off the green and fringe it's a chip: up in the air, then a bump and run.
+				const lie = this.surface.lie(this.state.x, this.state.y)
+				if (isChip(lie)) {
+					const { h, vz } = chipFor(this.surface, aim.d, lie)
+					this.strike(aim.vx * h, aim.vy * h, vz)
+				} else {
+					const v = speedFor(this.surface, aim.d)
+					this.strike(aim.vx * v, aim.vy * v)
+				}
 			}
 			if (mode === 'putt' || mode === 'pinch') clearAim()
 			mode = pointers.size === 1 && mode === 'pinch' ? 'orbit' : pointers.size ? mode : null
@@ -1040,7 +1056,11 @@ export class GreenScene {
 			const ox = this.state.x
 			const oy = this.state.y
 			let state: Roll = 'rolling'
-			for (let t = 0; t < step_dt && state === 'rolling'; t += DT) state = step(this.state, this.surface, this.pin, DT)
+			for (let t = 0; t < step_dt && state === 'rolling'; t += DT) {
+				const fall = this.state.z ? -this.state.vz! : 0
+				state = step(this.state, this.surface, this.pin, DT)
+				if (fall > 0 && this.state.z === 0) this.events.onLand(fall)
+			}
 			// Spin the ball by the distance it rolled.
 			const mx = this.state.x - ox
 			const my = this.state.y - oy

@@ -4,7 +4,7 @@ import data from './greens.json'
 import { type CourseData, type HoleData, type Pt, hash, placeHole, rng } from './green'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Dialog, DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@mrmartineau/zui/solid'
 import { GreenScene } from './scene'
-import { playHit, playHole } from './sound'
+import { playChip, playHit, playHole, playLand } from './sound'
 import './putting-greens.css'
 
 const COURSES = (data as unknown as { courses: CourseData[] }).courses
@@ -69,11 +69,17 @@ export default function Putting() {
 	const [holeIdx, setHoleIdx] = createSignal(0)
 	const [mode, setMode] = createSignal<Mode>('round')
 	const [putts, setPutts] = createSignal(0)
+	// Once this hole has a chip or a bunker shot in it, the count is shots, not putts.
+	const [chipped, setChipped] = createSignal(false)
+	// Which holes on the card had a chip: the round's total says shots if any did.
+	const [chips, setChips] = createSignal<boolean[]>(Array(HOLES).fill(false))
+	const roundChipped = () => chips().some(Boolean)
 	const [card, setCard] = createSignal<(number | null)[]>(Array(HOLES).fill(null))
 	const [roundSeed, setRoundSeed] = createSignal(Math.floor(Math.random() * 1e9))
 	const [holed, setHoled] = createSignal(false)
 	const [rolling, setRolling] = createSignal(false)
 	const [aim, setAim] = createSignal<number | null>(null)
+	const [aimLeft, setAimLeft] = createSignal(false)
 	const [toPin, setToPin] = createSignal(0)
 	const [note, setNote] = createSignal<Note>(null)
 	const [top, setTop] = createSignal(false)
@@ -149,6 +155,7 @@ export default function Putting() {
 			// Nothing on the old hole counts while the heights load.
 			scene.lock()
 			setPutts(0)
+			setChipped(false)
 			setHoled(false)
 			setRolling(false)
 			if (!lidarState.has(c.id)) lidarState.set(c.id, loadLidar(c).then(() => course() === c && setUp()))
@@ -161,6 +168,7 @@ export default function Putting() {
 		scene.place(pin, ball)
 		lastSpot = ball
 		setPutts(0)
+		setChipped(false)
 		setHoled(false)
 		setRolling(false)
 		setToPin(distance)
@@ -172,6 +180,7 @@ export default function Putting() {
 		store.set('putting-course', COURSES[idx].id)
 		setMode('round')
 		setCard(Array(HOLES).fill(null))
+		setChips(Array(HOLES).fill(false))
 		setRoundSeed(Math.floor(Math.random() * 1e9))
 		setFinished(false)
 		setDoneOpen(false)
@@ -193,6 +202,7 @@ export default function Putting() {
 		setHoled(true)
 		if (mode() !== 'round') return
 		setCard((c) => c.map((v, i) => (i === holeIdx() ? n : v)))
+		setChips((c) => c.map((v, i) => (i === holeIdx() ? chipped() : v)))
 		if (holeIdx() === HOLES - 1) {
 			setFinished(true)
 			setDoneOpen(true)
@@ -202,20 +212,27 @@ export default function Putting() {
 
 	onMount(() => {
 		scene = new GreenScene(host, {
-			onStroke: () => {
-				playHit()
+			onLand: playLand,
+			onStroke: (chip) => {
+				if (chip) {
+					playChip()
+					setChipped(true)
+				} else playHit()
 				setPutts((p) => p + 1)
 				setRolling(true)
 				setNote(null)
 			},
-			onAim: setAim,
+			onAim: (m, left) => {
+				setAim(m)
+				if (left != null) setAimLeft(left)
+			},
 			onRest: (state, at) => {
 				setRolling(false)
 				const n = putts()
 				if (state === 'holed') {
 					playHole()
-					const words = ['', 'One putt!', 'Two putts', 'Three putts', 'Four putts']
-					flash({ text: words[n] ?? `${n} putts`, tone: n <= 2 ? 'good' : 'info', next: true })
+					const words = chipped() ? ['', '', 'Two shots', 'Three shots', 'Four shots'] : ['', 'One putt!', 'Two putts', 'Three putts', 'Four putts']
+					flash({ text: words[n] || `${n} ${chipped() ? 'shots' : 'putts'}`, tone: n <= 2 ? 'good' : 'info', next: true })
 					record(n)
 					return
 				}
@@ -387,7 +404,7 @@ export default function Putting() {
 				</button>
 				<div class="pg-panel pg-score" aria-live="polite">
 					<span class="pg-big">{putts()}</span>
-					<span class="pg-muted">{putts() === 1 ? 'putt' : 'putts'}</span>
+					<span class="pg-muted">{chipped() ? 'shots' : putts() === 1 ? 'putt' : 'putts'}</span>
 					<Show when={mode() === 'round'}>
 						<span class="pg-round">
 							Round {total()} <span class="pg-muted">({toPar() > 0 ? `+${toPar()}` : toPar() || 'E'})</span>
@@ -405,9 +422,9 @@ export default function Putting() {
 			</div>
 
 			<Show when={aim() != null}>
-				<div class="pg-power" aria-hidden="true">
-					<div class="pg-power-bar" style={{ width: `${Math.min(100, (aim()! / Math.max(20, toPin() * 1.6)) * 100)}%` }} />
-					<div class="pg-power-pin" style={{ left: `${Math.min(100, (toPin() / Math.max(20, toPin() * 1.6)) * 100)}%` }} />
+				<div class="pg-power pg-panel" classList={{ 'is-right': aimLeft() }} aria-hidden="true">
+					<div class="pg-power-bar" style={{ height: `${Math.min(100, (aim()! / Math.max(20, toPin() * 1.6)) * 100)}%` }} />
+					<div class="pg-power-pin" style={{ bottom: `${Math.min(100, (toPin() / Math.max(20, toPin() * 1.6)) * 100)}%` }} />
 					<span>{fmtM(aim()!)} m</span>
 				</div>
 			</Show>
@@ -490,7 +507,7 @@ export default function Putting() {
 							)}
 						</For>
 					</div>
-					<p class="pg-muted">Each course is an 18-hole round. Fewest putts wins.</p>
+					<p class="pg-muted">Each course is an 18-hole round. Fewest shots wins.</p>
 				</DialogBody>
 			</Dialog>
 
@@ -503,7 +520,7 @@ export default function Putting() {
 				</DialogHeader>
 				<DialogBody>
 					<p>
-						Hole out in as few putts as you can. Each hole starts with the ball as far from the pin as the green allows. Par is two putts
+						Hole out in as few shots as you can. Each hole starts with the ball as far from the pin as the green allows. Par is two shots
 						a hole, so 36 for a round.
 					</p>
 
@@ -537,8 +554,9 @@ export default function Putting() {
 							<AccordionContent>
 						<ul>
 							<li>The fringe, rough and bunkers slow the ball hard. You play on from there.</li>
-							<li>In the water, or more than 12 m off the green: one penalty putt, then you replay from the same spot.</li>
-							<li>After 8 putts the ball is picked up and you score 8.</li>
+							<li>From the fairway, rough or a bunker you chip: the ball flies about 40% of the way, bounces once and runs out. Out of a bunker it goes higher, about 60% of the way, and runs less.</li>
+							<li>In the water, or more than 12 m off the green: one penalty shot, then you replay from the same spot.</li>
+							<li>After 8 shots the ball is picked up and you score 8.</li>
 						</ul>
 							</AccordionContent>
 						</AccordionItem>
@@ -620,7 +638,7 @@ export default function Putting() {
 							)}
 						</For>
 					</div>
-					<p class="pg-muted">Picking a course starts a new 18-hole round. Fewest putts wins.</p>
+					<p class="pg-muted">Picking a course starts a new 18-hole round. Fewest shots wins.</p>
 
 					<h2>Free play</h2>
 					<p class="pg-muted">Jump to any hole on {course().name}. Scores aren't kept.</p>
@@ -657,7 +675,7 @@ export default function Putting() {
 			<Dialog open={doneOpen()} onClose={() => setDoneOpen(false)} closedby="closerequest" class="pg-dlg" aria-labelledby="pg-done-title">
 				<DialogHeader>
 					<DialogTitle id="pg-done-title">
-						{course().name}: {total()} putts <span class="pg-muted">({toPar() > 0 ? `+${toPar()}` : toPar() || 'E'})</span>
+						{course().name}: {total()} {roundChipped() ? 'shots' : 'putts'} <span class="pg-muted">({toPar() > 0 ? `+${toPar()}` : toPar() || 'E'})</span>
 					</DialogTitle>
 					<button class="zui-button zui-button-variant-ghost zui-button-icon zui-dialog-close" type="button" onClick={() => setDoneOpen(false)} aria-label="Close">
 						<i class="ph ph-x" aria-hidden="true" />
