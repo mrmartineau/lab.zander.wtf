@@ -121,6 +121,7 @@ export class GreenScene {
 	private sinking = 0
 	private view: Orbit = { target: new THREE.Vector3(), yaw: 0, pitch: 0.3, dist: 10 }
 	private goal: Orbit | null = null
+	private frameScratch = { cam: new THREE.PerspectiveCamera(), top: new THREE.Vector3(), ball: new THREE.Vector3(), v: new THREE.Vector3() }
 	private top = false
 	private showSlope = false
 	private raf = 0
@@ -551,7 +552,7 @@ export class GreenScene {
 		tr.near.forEach((t, i) => {
 			// Where the line from the camera to the ball, seen from above, passes closest to the trunk.
 			const u = l ? ((t.x - cam.x) * dx + (t.z - cam.z) * dz) / l : 0
-			if (u >= 1) return // behind the ball
+			if (u >= 1 && Math.hypot(b.x - t.x, b.z - t.z) > t.r) return // wholly behind the ball
 			// Right by the camera, a crown fills the screen even off the line.
 			if (Math.hypot(cam.x - t.x, cam.z - t.z) < t.r + 6) return hide.push(i)
 			const k = Math.max(0, u)
@@ -725,15 +726,17 @@ export class GreenScene {
 			// From far out the pin can sit off the top of the screen. Look further
 			// along until the top of the stick clears the top HUD, and back off
 			// while the ball sits behind the bottom one.
-			const cam = this.camera.clone()
-			const top = new THREE.Vector3(px, this.surface.height(px, py) + 2.13, -py)
-			const ball = new THREE.Vector3(bx, this.surface.height(bx, by), -by)
+			// Runs every frame while the ball rolls, so it reuses its scratch objects.
+			const { cam, top, ball, v } = this.frameScratch
+			cam.copy(this.camera, false)
+			top.set(px, this.surface.height(px, py) + 2.13, -py)
+			ball.set(bx, this.surface.height(bx, by), -by)
 			for (let i = 0; i < 30; i++) {
-				cam.position.copy(goal.target).add(new THREE.Vector3().setFromSphericalCoords(goal.dist, Math.PI / 2 - goal.pitch, goal.yaw))
+				cam.position.copy(goal.target).add(v.setFromSphericalCoords(goal.dist, Math.PI / 2 - goal.pitch, goal.yaw))
 				cam.lookAt(goal.target)
 				cam.updateMatrixWorld()
-				const pinOk = top.clone().project(cam).y < 0.6
-				const ballOk = ball.clone().project(cam).y > -0.6
+				const pinOk = v.copy(top).project(cam).y < 0.6
+				const ballOk = v.copy(ball).project(cam).y > -0.6
 				if (pinOk && ballOk) break
 				if (!pinOk && t < 0.45) {
 					const step = Math.min(0.05, 0.45 - t)
