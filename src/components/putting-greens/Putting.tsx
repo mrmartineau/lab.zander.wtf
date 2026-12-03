@@ -1,7 +1,7 @@
 /** @jsxImportSource solid-js */
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js'
 import data from './greens.json'
-import { type CourseData, type HoleData, type Pt, hash, isChip, placeHole, rng } from './green'
+import { type CourseData, type HoleData, type Pt, hash, isChip, placeHole, RULES_VERSION, rng } from './green'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Dialog, DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@mrmartineau/zui/solid'
 import Minimap from './Minimap'
 import { GreenScene } from './scene'
@@ -137,6 +137,7 @@ export default function Putting() {
 	const [boardError, setBoardError] = createSignal(false)
 	const [name, setName] = createSignal(store.get('putting-name') ?? '')
 	const [submitted, setSubmitted] = createSignal<'idle' | 'sending' | 'done' | 'error'>('idle')
+	const [saveError, setSaveError] = createSignal('')
 	let lastSpot: Pt = [0, 0]
 	let noteTimer = 0
 
@@ -356,16 +357,18 @@ export default function Putting() {
 			const r = await fetch('/api/putting-scores', {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ course: id, name: n, holes: card(), visitor: visitorId(), version: 2 }), // rules version: see the scores API
+				body: JSON.stringify({ course: id, name: n, holes: card(), visitor: visitorId(), version: RULES_VERSION }),
 			})
-			if (!r.ok) throw new Error()
+			if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { error?: string } | null)?.error)
 			const { scores } = (await r.json()) as { scores: Score[] }
 			// A new round started while this was in flight: leave it alone.
 			if (id !== course().id) return
 			setBoard(scores)
 			setBoardError(false)
 			setSubmitted('done')
-		} catch {
+		} catch (error) {
+			// The API's own words where it gave some, such as a rules change needing a reload.
+			setSaveError((error as Error).message)
 			setSubmitted('error')
 		}
 	}
@@ -739,7 +742,7 @@ export default function Putting() {
 								</button>
 							</div>
 							<Show when={submitted() === 'error'}>
-								<p class="pg-error">Couldn't save the score. Try again.</p>
+								<p class="pg-error">{saveError() || "Couldn't save the score. Try again."}</p>
 							</Show>
 						</form>
 					</Show>

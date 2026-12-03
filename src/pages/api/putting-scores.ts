@@ -5,6 +5,7 @@
 // any valid card. Add a signed round token or server replay if that happens.
 import type { APIRoute } from 'astro'
 import { env } from 'cloudflare:workers'
+import { RULES_VERSION as VERSION } from '../../components/putting-greens/green'
 
 export const prerender = false
 
@@ -12,8 +13,6 @@ const COURSES = new Set(['augusta', 'aronimink', 'shinnecock', 'birkdale'])
 const VISITOR = /^[0-9a-f-]{36}$/
 const MAX_PUTTS = 8 // matches the pick-up rule in Putting.tsx
 const TOP = 20
-// Rules version (see migrations/0002): only rounds under the current rules are ranked.
-const VERSION = 2
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } })
 

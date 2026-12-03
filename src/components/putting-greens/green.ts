@@ -41,6 +41,9 @@ export interface CourseData {
 	holes: HoleData[]
 }
 
+/** The game's rules: the leaderboard ranks rounds under the current rules apart (migrations/0002). */
+export const RULES_VERSION = 2
+
 export const CUP_R = 0.054
 export const BALL_R = 0.02135
 const G = 9.81
