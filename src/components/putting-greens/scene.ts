@@ -57,6 +57,8 @@ export interface SceneEvents {
 	onLand(speed: number): void
 	/** The ball finished rolling. */
 	onRest(state: Exclude<Roll, 'rolling'>, ball: Pt): void
+	/** Once a frame while the ball rolls or flies. */
+	onMove(ball: Pt): void
 	/**
 	 * While aiming: the flat-green roll the current pull would give, or null.
 	 * `left` is true when the pull started on the left half of the screen.
@@ -284,6 +286,9 @@ export class GreenScene {
 		this.holeGroup.add(far)
 	}
 
+	/** The current hole's painted lie map, metres to pixels as in groundTexture(). */
+	ground!: HTMLCanvasElement
+
 	/** Paint the lie map: rough, fairway, first cut, fringe, striped green, sand, water. */
 	private groundTexture() {
 		// 160 m wide: desktop 4096 is 25 px per metre, up from 12 (1920 px). Mobile stays at 8 (1280 px).
@@ -368,6 +373,7 @@ export class GreenScene {
 			d[i + 2] += n * 0.6
 		}
 		ctx.putImageData(img, 0, 0)
+		this.ground = cv
 		const tex = new THREE.CanvasTexture(cv)
 		tex.colorSpace = THREE.SRGBColorSpace
 		tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy()
@@ -535,7 +541,6 @@ export class GreenScene {
 	place(pin: Pt, ball: Pt) {
 		this.pin = pin
 		this.cup.position.set(pin[0], this.surface.height(pin[0], pin[1]) + 0.002, -pin[1])
-		this.flag.rotation.y = Math.atan2(-(ball[1] - pin[1]), ball[0] - pin[0]) + Math.PI / 2
 		this.setBall(ball)
 		this.frameAddress(true)
 	}
@@ -1066,6 +1071,7 @@ export class GreenScene {
 			const my = this.state.y - oy
 			const m = Math.hypot(mx, my)
 			if (m > 0) this.ball.rotateOnWorldAxis(new THREE.Vector3(-my / m, 0, -mx / m), m / (BALL_R * this.ball.scale.x))
+			if (state === 'rolling') this.events.onMove([this.state.x, this.state.y])
 			if (state !== 'rolling') {
 				this.rolling = false
 				if (state === 'holed') this.sinking = 0.0001
@@ -1106,6 +1112,14 @@ export class GreenScene {
 		this.applyCamera()
 		if (this.ball.visible) this.placeBallMesh()
 		this.placeTarget()
+
+		// The flag turns side-on to the camera, so the cloth never shows edge-on,
+		// and grows with distance like the ball. Its top stays at the top of the stick.
+		const fd = this.camera.position.distanceTo(this.cup.position)
+		const fs = THREE.MathUtils.clamp(fd / 12, 1, 2.5)
+		this.flag.rotation.y = Math.atan2(this.camera.position.x - this.cup.position.x, this.camera.position.z - this.cup.position.z)
+		this.flag.scale.setScalar(fs)
+		this.flag.position.y = 2.125 - 0.175 * fs
 
 		// Flag ripple and cloud drift.
 		const t = now / 1000
