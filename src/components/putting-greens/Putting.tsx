@@ -432,7 +432,7 @@ export default function Putting() {
 						</strong>
 					</button>
 					<span class="pg-muted">
-						Par {hole().par ?? '–'} · {yd(toPin())} to the pin ·{' '}
+						Par {PAR} · {yd(toPin())} to the pin ·{' '}
 						<button class="pg-stimp" type="button" popovertarget="pg-stimp-info" style={{ 'anchor-name': '--pg-stimp-info' }}>
 							stimp {course().stimp} <i class="ph ph-info" aria-hidden="true" />
 						</button>
