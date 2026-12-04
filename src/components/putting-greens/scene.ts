@@ -42,13 +42,16 @@ const PALETTE = {
 	green: ['#5c9e3e', '#4f8f35'],
 	fringe: '#4b8a31',
 	firstCut: '#467f2c',
-	fairway: ['#58983a', '#509034'],
+	fairway: ['#76ab4f', '#6ca246'], // lighter than the green, so you can tell where it starts
 	rough: '#3d6d27',
 	water: '#2c5560',
 	sand: { augusta: '#f1ece0', birkdale: '#d9c69c', default: '#e2d2a6' } as Record<string, string>,
 	under: { augusta: '#7c5530', default: '#34591f' } as Record<string, string>, // pine straw at Augusta
 	flag: { augusta: '#f2c200', aronimink: '#c8102e', shinnecock: '#1c3f8f', birkdale: '#f2c200' } as Record<string, string>,
 }
+
+/** A tree: where it stands (three.js x, z), its height range and reach. */
+type Tree = { x: number; z: number; foot: number; top: number; r: number }
 
 export interface SceneEvents {
 	/** The player struck a putt, or a chip from off the green. */
@@ -98,6 +101,17 @@ export class GreenScene {
 	private flagBase!: Float32Array
 	private cup!: THREE.Group
 	private slopeLines: THREE.Mesh | null = null
+	/** The trees, and see-through copies of any between the camera and the ball. */
+	private trees: {
+		trunks: THREE.InstancedMesh
+		crowns: THREE.InstancedMesh
+		ghostTrunks: THREE.InstancedMesh
+		ghostCrowns: THREE.InstancedMesh
+		near: Tree[]
+		trunkM: Float32Array
+		crownM: Float32Array
+		key: string
+	} | null = null
 	surface!: Surface
 	private hole!: HoleData
 	private course!: CourseData
@@ -107,6 +121,7 @@ export class GreenScene {
 	private sinking = 0
 	private view: Orbit = { target: new THREE.Vector3(), yaw: 0, pitch: 0.3, dist: 10 }
 	private goal: Orbit | null = null
+	private frameScratch = { cam: new THREE.PerspectiveCamera(), top: new THREE.Vector3(), ball: new THREE.Vector3(), v: new THREE.Vector3() }
 	private top = false
 	private showSlope = false
 	private raf = 0
@@ -247,6 +262,7 @@ export class GreenScene {
 			})
 		}
 		this.slopeLines = null
+		this.trees = null
 		this.buildTerrain()
 		this.buildWater()
 		this.buildTrees()
@@ -455,6 +471,7 @@ export class GreenScene {
 		const q = new THREE.Quaternion()
 		const c = new THREE.Color()
 		let ci = 0
+		const near: Tree[] = []
 		all.forEach(({ p, far }, i) => {
 			const [x, y] = p
 			const ground = far ? -0.38 : this.surface.height(x, y)
@@ -476,6 +493,7 @@ export class GreenScene {
 				crownY = crownR * 0.35
 				squash = 0.6
 			}
+			near.push({ x, z: -y, foot: ground, top: ground + crownY + crownR * squash, r: crownR * 1.2 })
 			q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * Math.PI * 2)
 			m.compose(new THREE.Vector3(x, ground - 0.1, -y), q, new THREE.Vector3(s, trunkH + 0.2, s))
 			trunks.setMatrixAt(i, m)
@@ -493,12 +511,78 @@ export class GreenScene {
 			}
 		})
 		crowns.count = ci
-		for (const im of [trunks, crowns]) {
+		// See-through copies, filled by fadeTrees(). They still cast a full shadow.
+		const ghost = (im: THREE.InstancedMesh) => {
+			const mat = (im.material as THREE.MeshStandardMaterial).clone()
+			mat.transparent = true
+			mat.opacity = 0.2
+			mat.depthWrite = false
+			const g = new THREE.InstancedMesh(im.geometry, mat, Math.max(1, near.length * (im === crowns ? 2 : 1)))
+			if (im === crowns) g.setColorAt(0, c)
+			g.count = 0
+			g.frustumCulled = false
+			return g
+		}
+		const ghostTrunks = ghost(trunks)
+		const ghostCrowns = ghost(crowns)
+		for (const im of [trunks, crowns, ghostTrunks, ghostCrowns]) {
 			im.castShadow = true
 			im.receiveShadow = true
 			im.instanceMatrix.needsUpdate = true
 			this.holeGroup.add(im)
 		}
+		const trunkM = trunks.instanceMatrix.array.slice() as Float32Array
+		const crownM = crowns.instanceMatrix.array.slice() as Float32Array
+		this.trees = { trunks, crowns, ghostTrunks, ghostCrowns, near, trunkM, crownM, key: '' }
+	}
+
+	/**
+	 * Swap any tree standing between the camera and the ball for its
+	 * see-through copy, so the ball is never hidden behind one.
+	 */
+	private fadeTrees() {
+		const tr = this.trees
+		if (!tr) return
+		const cam = this.camera.position
+		const b = this.ball.position
+		const dx = b.x - cam.x
+		const dz = b.z - cam.z
+		const l = dx * dx + dz * dz
+		const hide: number[] = []
+		tr.near.forEach((t, i) => {
+			// Where the line from the camera to the ball, seen from above, passes closest to the trunk.
+			const u = l ? ((t.x - cam.x) * dx + (t.z - cam.z) * dz) / l : 0
+			if (u >= 1 && Math.hypot(b.x - t.x, b.z - t.z) > t.r) return // wholly behind the ball
+			// Right by the camera, a crown fills the screen even off the line.
+			if (Math.hypot(cam.x - t.x, cam.z - t.z) < t.r + 6) return hide.push(i)
+			const k = Math.max(0, u)
+			const h = cam.y + (b.y - cam.y) * k
+			if (Math.hypot(cam.x + dx * k - t.x, cam.z + dz * k - t.z) < t.r + 2 && h < t.top && h > t.foot - 1) hide.push(i)
+		})
+		const key = hide.join()
+		if (key === tr.key) return
+		tr.key = key
+		const { trunks, crowns, ghostTrunks, ghostCrowns } = tr
+		;(trunks.instanceMatrix.array as Float32Array).set(tr.trunkM)
+		;(crowns.instanceMatrix.array as Float32Array).set(tr.crownM)
+		const m = new THREE.Matrix4()
+		const none = new THREE.Matrix4().makeScale(0, 0, 0)
+		const c = new THREE.Color()
+		hide.forEach((i, k) => {
+			ghostTrunks.setMatrixAt(k, m.fromArray(tr.trunkM, i * 16))
+			trunks.setMatrixAt(i, none)
+			for (const j of [0, 1]) {
+				const ci = i * 2 + j
+				ghostCrowns.setMatrixAt(k * 2 + j, m.fromArray(tr.crownM, ci * 16))
+				crowns.getColorAt(ci, c)
+				ghostCrowns.setColorAt(k * 2 + j, c)
+				crowns.setMatrixAt(ci, none)
+			}
+		})
+		ghostTrunks.count = hide.length
+		ghostCrowns.count = hide.length * 2
+		for (const im of [trunks, crowns, ghostTrunks, ghostCrowns]) im.instanceMatrix.needsUpdate = true
+		if (ghostCrowns.instanceColor) ghostCrowns.instanceColor.needsUpdate = true
 	}
 
 	private buildPin() {
@@ -612,6 +696,8 @@ export class GreenScene {
 		this.state.vy = vy
 		this.state.vz = vz
 		this.state.bounced = false
+		// Every chip comes off with its own backspin, from a little to a fair amount.
+		this.state.spin = Math.random()
 		this.rolling = true
 		this.canPutt = false
 		this.events.onStroke(vz > 0)
@@ -626,7 +712,7 @@ export class GreenScene {
 		const dx = px - bx
 		const dy = py - by
 		const dist = Math.hypot(dx, dy) || 1
-		const t = Math.min(0.45, 5 / dist)
+		let t = Math.min(0.45, 5 / dist)
 		const target = new THREE.Vector3(bx + dx * t, this.surface.height(bx + dx * t, by + dy * t), -(by + dy * t))
 		const goal: Orbit = {
 			target,
@@ -636,6 +722,31 @@ export class GreenScene {
 			dist: dist * t + 3.5 + dist * 0.32,
 		}
 		if (this.top) Object.assign(goal, this.topView())
+		else {
+			// From far out the pin can sit off the top of the screen. Look further
+			// along until the top of the stick clears the top HUD, and back off
+			// while the ball sits behind the bottom one.
+			// Runs every frame while the ball rolls, so it reuses its scratch objects.
+			const { cam, top, ball, v } = this.frameScratch
+			cam.copy(this.camera, false)
+			top.set(px, this.surface.height(px, py) + 2.13, -py)
+			ball.set(bx, this.surface.height(bx, by), -by)
+			for (let i = 0; i < 30; i++) {
+				cam.position.copy(goal.target).add(v.setFromSphericalCoords(goal.dist, Math.PI / 2 - goal.pitch, goal.yaw))
+				cam.lookAt(goal.target)
+				cam.updateMatrixWorld()
+				const pinOk = v.copy(top).project(cam).y < 0.6
+				const ballOk = v.copy(ball).project(cam).y > -0.6
+				if (pinOk && ballOk) break
+				if (!pinOk && t < 0.45) {
+					const step = Math.min(0.05, 0.45 - t)
+					goal.target.x += dx * step
+					goal.target.z -= dy * step
+					goal.target.y = this.surface.height(goal.target.x, -goal.target.z)
+					t += step
+				} else goal.dist *= 1.08
+			}
+		}
 		if (snap) {
 			this.view = goal
 			this.goal = null
@@ -1111,6 +1222,7 @@ export class GreenScene {
 		}
 		this.applyCamera()
 		if (this.ball.visible) this.placeBallMesh()
+		this.fadeTrees()
 		this.placeTarget()
 
 		// The flag turns side-on to the camera, so the cloth never shows edge-on,

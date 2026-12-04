@@ -41,6 +41,9 @@ export interface CourseData {
 	holes: HoleData[]
 }
 
+/** The game's rules: the leaderboard ranks rounds under the current rules apart (migrations/0002). */
+export const RULES_VERSION = 2
+
 export const CUP_R = 0.054
 export const BALL_R = 0.02135
 const G = 9.81
@@ -119,13 +122,45 @@ export function sampleGrid(g: Grid, x: number, y: number) {
 const PIN_SLOPE = 0.03
 const BALL_SLOPE = 0.08
 
+/** How far past the green's edge the opening pitch starts, in metres. */
+const PITCH_OFF = [10, 20]
+/** Further off the green than this, a ball is lost. */
+const LOST_OFF = 30
+
+/**
+ * A spot for the opening pitch: on fairway or rough PITCH_OFF metres off the
+ * green, on the side the hole is played from (`from`, in the green's local
+ * metres) where there is one.
+ */
+function pitchSpot(outline: Poly, from: Pt, rand: () => number, s: Surface): Pt | undefined {
+	const { x0, y0, x1, y1 } = bounds(outline)
+	const line = Math.atan2(from[1], from[0])
+	const spots: { p: Pt; fair: boolean; ahead: boolean }[] = []
+	for (let x = x0 - PITCH_OFF[1]; x <= x1 + PITCH_OFF[1]; x++)
+		for (let y = y0 - PITCH_OFF[1]; y <= y1 + PITCH_OFF[1]; y++) {
+			const e = s.edge(x, y)
+			if (e < PITCH_OFF[0] || e > PITCH_OFF[1]) continue
+			const lie = s.lie(x, y)
+			if (lie !== 'fairway' && lie !== 'rough') continue
+			// Long grass holds a ball on steep ground: keep within half what it takes to start it rolling.
+			if (G * ROLL * Math.hypot(...slope(s, x, y)) > (s.friction * LIE_FRICTION[lie] * STATIC) / 2) continue
+			const a = Math.atan2(y, x) - line
+			spots.push({ p: [x, y], fair: lie === 'fairway', ahead: Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < Math.PI / 3 })
+		}
+	// Fairway on the line of play, then any lie on it, then anywhere round the green.
+	const pool = [spots.filter((c) => c.fair && c.ahead), spots.filter((c) => c.ahead), spots].find((p) => p.length)
+	return pool?.[Math.floor(rand() * pool.length)].p
+}
+
 /**
  * Pin: a random spot at least 3 m inside the edge (less on tiny greens), and,
  * given the surface, no steeper than PIN_SLOPE where the green allows it.
- * Ball: on the green, as far from the pin as the green allows, picked at
- * random among spots within a metre of that farthest distance.
+ * Ball: given the surface and where the hole is played `from`, off the green
+ * for a pitch (see pitchSpot). Otherwise on the green, as far from the pin as
+ * the green allows, picked at random among spots within a metre of that
+ * farthest distance.
  */
-export function placeHole(outline: Poly, rand: () => number, surface?: Surface) {
+export function placeHole(outline: Poly, rand: () => number, surface?: Surface, from?: Pt) {
 	const { x0, y0, x1, y1 } = bounds(outline)
 	const cells: { p: Pt; d: number }[] = []
 	for (let x = x0; x <= x1; x += 0.5)
@@ -142,6 +177,8 @@ export function placeHole(outline: Poly, rand: () => number, surface?: Surface) 
 		if (flat.length >= 4) pins = flat
 	}
 	const pin = pins[Math.floor(rand() * pins.length)].p
+	const off = surface && from && pitchSpot(outline, from, rand, surface)
+	if (off) return { pin, ball: off, distance: Math.hypot(off[0] - pin[0], off[1] - pin[1]) }
 	// The ball starts somewhere it can rest.
 	let spots = cells
 	if (surface) {
@@ -296,6 +333,8 @@ export interface Ball {
 	vz?: number
 	/** The chip has landed once: the next landing ends the bounce. */
 	bounced?: boolean
+	/** A chip's backspin, 0 (a little) to 1 (a fair amount). */
+	spin?: number
 }
 export type Roll = 'rolling' | 'stopped' | 'holed' | 'lost'
 
@@ -310,16 +349,24 @@ const LOFT: Partial<Record<Lie, number>> = { bunker: deg(60) } // a splash out o
 const CHIP_LOFT = deg(40)
 const BITE = 0.45 // share of the ground speed kept on landing
 const BOUNCE = 0.2 // share of the fall speed kept for the one hop
+// Backspin grips when the hop lands. Share of the ground speed kept, from a
+// little spin (it releases) to a fair amount (it checks and draws back a touch).
+const KEEP_LITTLE = 0.5
+const KEEP_LOTS = -0.15
+const keepFor = (spin: number) => KEEP_LITTLE + (KEEP_LOTS - KEEP_LITTLE) * spin
+/** Mean of keep·|keep| over spin spread evenly from 0 to 1: the run-out the meter allows for. */
+const KEEP2 = (KEEP_LITTLE ** 3 + KEEP_LOTS ** 3) / 3 / (KEEP_LITTLE - KEEP_LOTS)
 
 /**
  * Launch for a chip from `lie` that carries, hops once and runs out to `d`
- * metres on a flat green. With t the loft's tangent: flight 2h²t/G, hop
- * 2h²·BITE·BOUNCE·t/G and roll (h·BITE)²/2f all scale with h², so h comes
- * straight from d.
+ * metres on a flat green, given average backspin. With t the loft's tangent:
+ * flight 2h²t/G, hop 2h²·BITE·BOUNCE·t/G and roll (h·BITE·keep)²/2f all
+ * scale with h², so h comes straight from d. The real spin moves the finish
+ * about 10% short to 20% long.
  */
 export function chipFor(s: Surface, d: number, lie: Lie) {
 	const t = LOFT[lie] ?? CHIP_LOFT
-	const k = ((2 * t) / G) * (1 + BITE * BOUNCE) + (BITE * BITE) / (2 * s.friction)
+	const k = ((2 * t) / G) * (1 + BITE * BOUNCE) + (BITE * BITE * KEEP2) / (2 * s.friction)
 	const h = Math.sqrt(d / k)
 	return { h, vz: h * t }
 }
@@ -353,8 +400,12 @@ export function step(b: Ball, s: Surface, pin: Pt, dt: number, rand = Math.rando
 			}
 			// Into the water: no hopping back out.
 			if (s.lie(b.x, b.y) === 'water') return 'lost'
-			if (b.bounced) b.vz = 0
-			else {
+			if (b.bounced) {
+				b.vz = 0
+				const keep = keepFor(b.spin ?? 0.5)
+				b.vx *= keep
+				b.vy *= keep
+			} else {
 				b.bounced = true
 				b.vz = -b.vz! * BOUNCE
 				b.vx *= BITE
@@ -417,7 +468,7 @@ export function step(b: Ball, s: Surface, pin: Pt, dt: number, rand = Math.rando
 		b.vy = (b.vx * sn + b.vy * c) * 0.6
 		b.vx = vx * 0.6
 	}
-	if (s.edge(b.x, b.y) > 12) return 'lost'
+	if (s.edge(b.x, b.y) > LOST_OFF) return 'lost'
 	return Math.hypot(b.vx, b.vy) < 0.005 && Math.hypot(ax, ay) <= fr * STATIC ? 'stopped' : 'rolling'
 }
 

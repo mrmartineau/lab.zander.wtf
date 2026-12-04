@@ -1,8 +1,8 @@
 /** @jsxImportSource solid-js */
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js'
 import data from './greens.json'
-import { type CourseData, type HoleData, type Pt, hash, placeHole, rng } from './green'
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Dialog, DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@mrmartineau/zui/solid'
+import { type CourseData, type HoleData, type Pt, hash, isChip, placeHole, RULES_VERSION, rng } from './green'
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Dialog, DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Popover } from '@mrmartineau/zui/solid'
 import Minimap from './Minimap'
 import { GreenScene } from './scene'
 import { playChip, playHit, playHole, playLand } from './sound'
@@ -28,6 +28,7 @@ async function loadLidar(c: CourseData) {
 }
 const TOUCH = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
 const MAX_PUTTS = 8 // a hole is picked up at this many
+const PAR = 3 // a pitch on and two putts
 const HOLES = 18
 type Mode = 'round' | 'free'
 type Note = { text: string; tone: 'good' | 'bad' | 'info'; next?: boolean } | null
@@ -59,7 +60,11 @@ function visitorId() {
 	return v
 }
 
-const fmtM = (m: number) => (m < 10 ? m.toFixed(1) : Math.round(m).toString())
+// The game runs in metres; distances show in yards, as golfers count them.
+const yd = (m: number) => {
+	const y = m * 1.0936
+	return `${y < 10 ? y.toFixed(1) : Math.round(y)} yd`
+}
 
 export default function Putting() {
 	let host!: HTMLDivElement
@@ -70,11 +75,6 @@ export default function Putting() {
 	const [holeIdx, setHoleIdx] = createSignal(0)
 	const [mode, setMode] = createSignal<Mode>('round')
 	const [putts, setPutts] = createSignal(0)
-	// Once this hole has a chip or a bunker shot in it, the count is shots, not putts.
-	const [chipped, setChipped] = createSignal(false)
-	// Which holes on the card had a chip: the round's total says shots if any did.
-	const [chips, setChips] = createSignal<boolean[]>(Array(HOLES).fill(false))
-	const roundChipped = () => chips().some(Boolean)
 	const [card, setCard] = createSignal<(number | null)[]>(Array(HOLES).fill(null))
 	const [roundSeed, setRoundSeed] = createSignal(Math.floor(Math.random() * 1e9))
 	const [holed, setHoled] = createSignal(false)
@@ -83,7 +83,7 @@ export default function Putting() {
 	const [aimLeft, setAimLeft] = createSignal(false)
 	const [toPin, setToPin] = createSignal(0)
 	// The minimap's hole, painted ground and pin: null until the hole is placed.
-	const [map, setMap] = createSignal<{ hole: HoleData; ground: HTMLCanvasElement; pin: Pt } | null>(null)
+	const [map, setMap] = createSignal<{ hole: HoleData; ground: HTMLCanvasElement; pin: Pt; start: Pt } | null>(null)
 	const [ballAt, setBallAt] = createSignal<Pt>([0, 0])
 	// Every shot's path on this hole, the one rolling now last.
 	const [trail, setTrail] = createSignal<Pt[][]>([])
@@ -98,6 +98,12 @@ export default function Putting() {
 	const [note, setNote] = createSignal<Note>(null)
 	const [top, setTop] = createSignal(false)
 	const [slopeOn, setSlopeOn] = createSignal(false)
+	// A tip points at Slope until it is used or dismissed.
+	const [slopeSeen, setSlopeSeen] = createSignal(Boolean(store.get('putting-slope-seen')))
+	const seeSlope = () => {
+		setSlopeSeen(true)
+		store.set('putting-slope-seen', '1')
+	}
 	const [menu, setMenu] = createSignal(false)
 	// iPhone Safari can't put a page element full screen, so the button hides there.
 	const doc = document as Document & { webkitFullscreenEnabled?: boolean; webkitFullscreenElement?: Element; webkitExitFullscreen?: () => void }
@@ -135,6 +141,7 @@ export default function Putting() {
 	const [boardError, setBoardError] = createSignal(false)
 	const [name, setName] = createSignal(store.get('putting-name') ?? '')
 	const [submitted, setSubmitted] = createSignal<'idle' | 'sending' | 'done' | 'error'>('idle')
+	const [saveError, setSaveError] = createSignal('')
 	let lastSpot: Pt = [0, 0]
 	let noteTimer = 0
 
@@ -142,9 +149,10 @@ export default function Putting() {
 	const hole = createMemo(() => course().holes[holeIdx()])
 	const total = createMemo(() => card().reduce<number>((s, n) => s + (n ?? 0), 0))
 	const played = createMemo(() => card().filter((n) => n != null).length)
-	// Putting par: two putts a hole.
-	const toPar = createMemo(() => total() - played() * 2)
+	const toPar = createMemo(() => total() - played() * PAR)
 	const canMove = () => mode() === 'free' || holed()
+	// Show the Slope tip once the ball sits on the green, when reading the break matters.
+	const slopeTip = () => !slopeSeen() && !slopeOn() && !rolling() && !holed() && putts() > 0 && aim() == null && scene != null && !isChip(scene.lieAt(ballAt()))
 	// A round with holes played, or a finished one not yet on the leaderboard.
 	const atRisk = () => mode() === 'round' && ((played() > 0 && !finished()) || (finished() && submitted() !== 'done'))
 	const guard = (run: () => void) => {
@@ -169,7 +177,6 @@ export default function Putting() {
 			// Nothing on the old hole counts while the heights load.
 			scene.lock()
 			setPutts(0)
-			setChipped(false)
 			setHoled(false)
 			setRolling(false)
 			setMap(null)
@@ -179,18 +186,17 @@ export default function Putting() {
 		const h = hole()
 		scene.load(c, h)
 		const seed = mode() === 'round' ? hash(`${roundSeed()}-${c.id}-${h.n}`) : Math.floor(Math.random() * 1e9)
-		const { pin, ball, distance } = placeHole(h.outline, rng(seed), scene.surface)
+		const { pin, ball, distance } = placeHole(h.outline, rng(seed), scene.surface, h.approach)
 		scene.place(pin, ball)
-		setMap({ hole: h, ground: scene.ground, pin })
+		setMap({ hole: h, ground: scene.ground, pin, start: ball })
 		setBallAt(ball)
 		setTrail([])
 		lastSpot = ball
 		setPutts(0)
-		setChipped(false)
 		setHoled(false)
 		setRolling(false)
 		setToPin(distance)
-		flash({ text: `Hole ${h.n}${h.name ? ` · ${h.name}` : ''} — ${fmtM(distance)} m`, tone: 'info' }, 2600)
+		flash({ text: `Hole ${h.n}${h.name ? ` · ${h.name}` : ''} — ${yd(distance)} from the ${scene.lieAt(ball)}`, tone: 'info' }, 3200)
 	}
 
 	function newRound(idx = courseIdx()) {
@@ -198,7 +204,6 @@ export default function Putting() {
 		store.set('putting-course', COURSES[idx].id)
 		setMode('round')
 		setCard(Array(HOLES).fill(null))
-		setChips(Array(HOLES).fill(false))
 		setRoundSeed(Math.floor(Math.random() * 1e9))
 		setFinished(false)
 		setDoneOpen(false)
@@ -220,7 +225,6 @@ export default function Putting() {
 		setHoled(true)
 		if (mode() !== 'round') return
 		setCard((c) => c.map((v, i) => (i === holeIdx() ? n : v)))
-		setChips((c) => c.map((v, i) => (i === holeIdx() ? chipped() : v)))
 		if (holeIdx() === HOLES - 1) {
 			setFinished(true)
 			setDoneOpen(true)
@@ -232,10 +236,8 @@ export default function Putting() {
 		scene = new GreenScene(host, {
 			onLand: playLand,
 			onStroke: (chip) => {
-				if (chip) {
-					playChip()
-					setChipped(true)
-				} else playHit()
+				if (chip) playChip()
+				else playHit()
 				setPutts((p) => p + 1)
 				setRolling(true)
 				setNote(null)
@@ -256,8 +258,8 @@ export default function Putting() {
 				if (state === 'holed') {
 					playHole()
 					setBallAt(at)
-					const words = chipped() ? ['', '', 'Two shots', 'Three shots', 'Four shots'] : ['', 'One putt!', 'Two putts', 'Three putts', 'Four putts']
-					flash({ text: words[n] || `${n} ${chipped() ? 'shots' : 'putts'}`, tone: n <= 2 ? 'good' : 'info', next: true })
+					const words = ['', 'Chipped in!', 'Up and down!', 'Three shots', 'Four shots']
+					flash({ text: words[n] || `${n} shots`, tone: n < PAR ? 'good' : 'info', next: true })
 					record(n)
 					return
 				}
@@ -313,6 +315,7 @@ export default function Putting() {
 		scene?.setTop(top())
 	}
 	const toggleSlope = () => {
+		seeSlope()
 		setSlopeOn(!slopeOn())
 		scene?.setSlope(slopeOn())
 	}
@@ -358,16 +361,18 @@ export default function Putting() {
 			const r = await fetch('/api/putting-scores', {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ course: id, name: n, holes: card(), visitor: visitorId() }),
+				body: JSON.stringify({ course: id, name: n, holes: card(), visitor: visitorId(), version: RULES_VERSION }),
 			})
-			if (!r.ok) throw new Error()
+			if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { error?: string } | null)?.error)
 			const { scores } = (await r.json()) as { scores: Score[] }
 			// A new round started while this was in flight: leave it alone.
 			if (id !== course().id) return
 			setBoard(scores)
 			setBoardError(false)
 			setSubmitted('done')
-		} catch {
+		} catch (error) {
+			// The API's own words where it gave some, such as a rules change needing a reload.
+			setSaveError((error as Error).message)
 			setSubmitted('error')
 		}
 	}
@@ -399,7 +404,7 @@ export default function Putting() {
 					<div class="pg-card-row" role="row">
 						<For each={card().slice(start, start + 9)}>
 							{(n, i) => (
-								<div role="cell" class="pg-card-cell" classList={{ 'is-good': n != null && n < 2, 'is-bad': n != null && n > 2, 'is-now': start + i() === holeIdx() && mode() === 'round' }}>
+								<div role="cell" class="pg-card-cell" classList={{ 'is-good': n != null && n < PAR, 'is-bad': n != null && n > PAR, 'is-now': start + i() === holeIdx() && mode() === 'round' }}>
 									<small>{start + i() + 1}</small>
 									<span>{n ?? '·'}</span>
 								</div>
@@ -416,21 +421,35 @@ export default function Putting() {
 			<div class="pg-canvas" ref={host} />
 
 			<div class="pg-hud pg-hud-top">
-				<button class="pg-panel pg-info" type="button" onClick={() => setMenu(true)} aria-label="Scorecard, courses and leaderboard">
-					<span class="pg-course">
-						{course().name} <span class="pg-muted">· {course().major}</span>
-					</span>
-					<strong class="pg-hole">
-						Hole {hole().n}
-						<Show when={hole().name}> · {hole().name}</Show>
-					</strong>
+				<div class="pg-panel pg-info">
+					<button class="pg-info-open" type="button" onClick={() => setMenu(true)} aria-label="Scorecard, courses and leaderboard">
+						<span class="pg-course">
+							{course().name} <span class="pg-muted">· {course().major}</span>
+						</span>
+						<strong class="pg-hole">
+							Hole {hole().n}
+							<Show when={hole().name}> · {hole().name}</Show>
+						</strong>
+					</button>
 					<span class="pg-muted">
-						Par {hole().par ?? '–'} · {fmtM(toPin())} m to the pin · stimp {course().stimp}
+						Par {PAR} · {yd(toPin())} to the pin ·{' '}
+						<button class="pg-stimp" type="button" popovertarget="pg-stimp-info" style={{ 'anchor-name': '--pg-stimp-info' }}>
+							stimp {course().stimp} <i class="ph ph-info" aria-hidden="true" />
+						</button>
 					</span>
-				</button>
+					<Popover id="pg-stimp-info" class="pg-stimp-info">
+						<strong>Stimp {course().stimp}</strong>
+						<p>The stimp reading is a gauge of how fast the greens are: the higher it is, the faster the ball rolls.</p>
+						<ul>
+							<li>8–10: a typical club course</li>
+							<li>11–12: a tour event</li>
+							<li>13–14: Augusta in Masters week</li>
+						</ul>
+					</Popover>
+				</div>
 				<div class="pg-panel pg-score" aria-live="polite">
 					<span class="pg-big">{putts()}</span>
-					<span class="pg-muted">{chipped() ? 'shots' : putts() === 1 ? 'putt' : 'putts'}</span>
+					<span class="pg-muted">{putts() === 1 ? 'shot' : 'shots'}</span>
 					<Show when={mode() === 'round'}>
 						<span class="pg-round">
 							Round {total()} <span class="pg-muted">({toPar() > 0 ? `+${toPar()}` : toPar() || 'E'})</span>
@@ -445,14 +464,18 @@ export default function Putting() {
 						</button>
 					</Show>
 				</div>
-				<Show when={map()}>{(m) => <Minimap hole={m().hole} ground={m().ground} pin={m().pin} ball={ballAt()} trail={trail()} left={aimLeft()} />}</Show>
+				<Show when={map()}>{(m) => <Minimap hole={m().hole} ground={m().ground} pin={m().pin} start={m().start} ball={ballAt()} trail={trail()} left={aimLeft()} />}</Show>
 			</div>
 
 			<Show when={aim() != null}>
 				<div class="pg-power pg-panel" classList={{ 'is-right': aimLeft() }} aria-hidden="true">
 					<div class="pg-power-bar" style={{ 'clip-path': `inset(${100 - Math.min(100, (aim()! / Math.max(20, toPin() * 1.6)) * 100)}% 0 0 0)` }} />
-					<div class="pg-power-pin" style={{ bottom: `${Math.min(100, (toPin() / Math.max(20, toPin() * 1.6)) * 100)}%` }} />
-					<span>{fmtM(aim()!)} m</span>
+					<div class="pg-power-pin" style={{ bottom: `${Math.min(100, (toPin() / Math.max(20, toPin() * 1.6)) * 100)}%` }}>
+						<span class="pg-power-label">
+							<i class="ph ph-flag-pennant" aria-hidden="true" /> Pin {yd(toPin())}
+						</span>
+					</div>
+					<span class="pg-power-aim">{yd(aim()!)}</span>
 				</div>
 			</Show>
 
@@ -468,7 +491,7 @@ export default function Putting() {
 			</Show>
 
 			<Show when={putts() === 0 && !rolling() && !note() && aim() == null}>
-				<p class="pg-hint">{TOUCH ? 'Drag anywhere and pull back to putt · two fingers to look around' : 'Drag anywhere and pull back to putt · right-drag to look around'}</p>
+				<p class="pg-hint">{TOUCH ? 'Drag anywhere and pull back to pitch it on · two fingers to look around' : 'Drag anywhere and pull back to pitch it on · right-drag to look around'}</p>
 			</Show>
 
 			<div class="pg-hud pg-hud-bottom">
@@ -492,10 +515,20 @@ export default function Putting() {
 						<i class="ph ph-crosshair" aria-hidden="true" />
 						<span>Recenter</span>
 					</button>
-					<button class="zui-button zui-button-variant-ghost" classList={{ 'is-on': slopeOn() }} type="button" onClick={toggleSlope} aria-pressed={slopeOn()} title="Slope arrows (G)">
-						<i class="ph ph-arrows-down-up" aria-hidden="true" />
-						<span>Slope</span>
-					</button>
+					<div class="pg-tip-anchor">
+						<button class="zui-button zui-button-variant-ghost" classList={{ 'is-on': slopeOn(), 'is-tipped': slopeTip() }} type="button" onClick={toggleSlope} aria-pressed={slopeOn()} title="Slope arrows (G)">
+							<i class="ph ph-arrows-down-up" aria-hidden="true" />
+							<span>Slope</span>
+						</button>
+						<Show when={slopeTip()}>
+							<div class="pg-tip" role="status">
+								<span>Try Slope to see which way the green breaks</span>
+								<button class="pg-tip-close" type="button" onClick={seeSlope} aria-label="Dismiss tip">
+									<i class="ph ph-x" aria-hidden="true" />
+								</button>
+							</div>
+						</Show>
+					</div>
 					<Show when={mode() === 'free'}>
 						<button class="zui-button zui-button-variant-ghost" type="button" onClick={setUp} title="New pin and ball (N)">
 							<i class="ph ph-shuffle" aria-hidden="true" />
@@ -521,7 +554,7 @@ export default function Putting() {
 
 			<Dialog open={pick()} onClose={donePick} closedby="closerequest" class="pg-dlg" aria-labelledby="pg-pick-title">
 				<DialogHeader>
-					<DialogTitle id="pg-pick-title">Where do you want to putt?</DialogTitle>
+					<DialogTitle id="pg-pick-title">Where do you want to play?</DialogTitle>
 				</DialogHeader>
 				<DialogBody>
 					<div class="pg-courses">
@@ -534,7 +567,14 @@ export default function Putting() {
 							)}
 						</For>
 					</div>
-					<p class="pg-muted">Each course is an 18-hole round. Fewest shots wins.</p>
+					<p class="pg-muted">Each hole starts off the green: pitch it on, then putt out. 18 holes, fewest shots wins.</p>
+					<p class="pg-pick-tip">
+						<i class="ph ph-arrows-down-up" aria-hidden="true" />
+						<span>
+							<strong>Read the green with Slope.</strong> It puts arrows on the green that point downhill{TOUCH ? '' : ' (press G)'}. Aim above
+							the hole to allow for the break.
+						</span>
+					</p>
 				</DialogBody>
 			</Dialog>
 
@@ -547,18 +587,19 @@ export default function Putting() {
 				</DialogHeader>
 				<DialogBody>
 					<p>
-						Hole out in as few shots as you can. Each hole starts with the ball as far from the pin as the green allows. Par is two shots
-						a hole, so 36 for a round.
+						Hole out in as few shots as you can. Each hole starts on the fairway or rough short of the green: pitch it on, then putt
+						out. Par is three shots a hole, so 54 for a round.
 					</p>
 
 					<Accordion>
 						<AccordionItem open>
-							<AccordionTrigger>Putting</AccordionTrigger>
+							<AccordionTrigger>Pitching and putting</AccordionTrigger>
 							<AccordionContent>
 						<ul>
-							<li>{TOUCH ? 'Put a finger anywhere' : 'Press the left button anywhere'}, then pull back. The putt goes the opposite way, like a slingshot.</li>
-							<li>The further you pull, the harder you hit. The meter shows how far the ball would roll on a flat green.</li>
-							<li>Let go to putt. {TOUCH ? 'Slide back to where you started' : 'Press Escape or slide back to where you started'} to cancel.</li>
+							<li>{TOUCH ? 'Put a finger anywhere' : 'Press the left button anywhere'}, then pull back. The ball goes the opposite way, like a slingshot.</li>
+							<li>The further you pull, the harder you hit. The meter shows how far the ball would go on a flat green. The white line marks the distance to the pin.</li>
+								<li>Off the green you pitch: the ball carries most of the way, hops once and stops. Every pitch has its own backspin. A little lets it run on a few yards; a fair amount checks it short, and sometimes draws it back.</li>
+							<li>Let go to play the shot. {TOUCH ? 'Slide back to where you started' : 'Press Escape or slide back to where you started'} to cancel.</li>
 							<li>Keep putting from where the ball stops until it drops.</li>
 						</ul>
 							</AccordionContent>
@@ -581,8 +622,8 @@ export default function Putting() {
 							<AccordionContent>
 						<ul>
 							<li>The fringe, rough and bunkers slow the ball hard. You play on from there.</li>
-							<li>From the fairway, rough or a bunker you chip: the ball flies about 40% of the way, bounces once and runs out. Out of a bunker it goes higher, about 60% of the way, and runs less.</li>
-							<li>In the water, or more than 12 m off the green: one penalty shot, then you replay from the same spot.</li>
+							<li>Out of a bunker the ball goes higher and lands softer.</li>
+							<li>In the water, or more than 33 yards off the green: one penalty shot, then you replay from the same spot.</li>
 							<li>After 8 shots the ball is picked up and you score 8.</li>
 						</ul>
 							</AccordionContent>
@@ -642,7 +683,7 @@ export default function Putting() {
 				</DialogBody>
 				<DialogFooter>
 					<button class="zui-button zui-button-color-accent" type="button" onClick={closeHelp}>
-						Let's putt
+						Let's play
 					</button>
 				</DialogFooter>
 			</Dialog>
@@ -702,7 +743,7 @@ export default function Putting() {
 			<Dialog open={doneOpen()} onClose={() => setDoneOpen(false)} closedby="closerequest" class="pg-dlg" aria-labelledby="pg-done-title">
 				<DialogHeader>
 					<DialogTitle id="pg-done-title">
-						{course().name}: {total()} {roundChipped() ? 'shots' : 'putts'} <span class="pg-muted">({toPar() > 0 ? `+${toPar()}` : toPar() || 'E'})</span>
+						{course().name}: {total()} shots <span class="pg-muted">({toPar() > 0 ? `+${toPar()}` : toPar() || 'E'})</span>
 					</DialogTitle>
 					<button class="zui-button zui-button-variant-ghost zui-button-icon zui-dialog-close" type="button" onClick={() => setDoneOpen(false)} aria-label="Close">
 						<i class="ph ph-x" aria-hidden="true" />
@@ -723,7 +764,7 @@ export default function Putting() {
 								</button>
 							</div>
 							<Show when={submitted() === 'error'}>
-								<p class="pg-error">Couldn't save the score. Try again.</p>
+								<p class="pg-error">{saveError() || "Couldn't save the score. Try again."}</p>
 							</Show>
 						</form>
 					</Show>
