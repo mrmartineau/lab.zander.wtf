@@ -10,9 +10,11 @@ export default defineConfig({
   site: 'https://lab.zander.wtf',
   // Both use JSX, so each integration only claims its own files.
   integrations: [
-    react({ exclude: ['**/word-art/**', '**/playground/**', '**/shelf-planner/**', '**/putting-greens/**', '**/@mrmartineau/zui/dist/solid/**'] }),
-    solid({ include: ['**/word-art/**', '**/playground/**', '**/shelf-planner/**', '**/putting-greens/**', '**/@mrmartineau/zui/dist/solid/**'] }),
+    react({ exclude: ['**/word-art/**', '**/playground/**', '**/shelf-planner/**', '**/@mrmartineau/zui/dist/solid/**'] }),
+    solid({ include: ['**/word-art/**', '**/playground/**', '**/shelf-planner/**', '**/@mrmartineau/zui/dist/solid/**'] }),
   ],
+  // Moved to its own site.
+  redirects: { '/putting-greens': 'https://golf.zander.wtf' },
   adapter: cloudflare(),
   // No Astro sessions here. Without this, the adapter adds a SESSION KV
   // binding for /api/reactions and the deploy tries to create its namespace.
