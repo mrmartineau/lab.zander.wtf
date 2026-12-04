@@ -21,7 +21,6 @@ design.
 | `loop-synth`          | Step sequencer — draw tunes on a 16/32-step grid, loop one pattern or chain 4 into a song (Follow tracks the playing bar), Space / media keys play-pause, delay + reverb, all synthesised live with the Web Audio API; save compositions in the browser, share links, WAV + MIDI export (`node src/components/loop-synth/song.check.ts` checks the song and file logic) |
 | `paper-planes`        | Multiplayer paper plane game (embeds paper-planes.zander.wtf) — share a seed to join the same room and shoot each other |
 | `procedural-page`     | An endless page that generates itself as you scroll — seeded randomness, no AI |
-| `putting-greens`      | 3D putting game (Solid + Three.js) on the real greens of the 2026 majors — Augusta National, Aronimink, Shinnecock Hills and Royal Birkdale — with green shapes, bunkers, fairways, water and trees from OpenStreetMap (`node scripts/putting-greens/fetch-greens.mjs` refreshes `greens.json`), real slopes from 1 m LiDAR, USGS 3DEP for the US courses and the Environment Agency for Birkdale (`node scripts/putting-greens/fetch-lidar.mjs <course>` writes `lidar/<course>.json`; generated contours are the fallback), stimp-tuned roll, each hole starting 10–20 m off the green for a pitch with random backspin, then putting out (par 3 a hole), chips from off the green (higher out of bunkers), a minimap of the green with the back at the top, 18-hole rounds with a shared leaderboard (`LAB_DB`) and free play (`node --experimental-strip-types src/components/putting-greens/green.check.ts` checks placement and physics) |
 | `shelf-planner`       | 3D shelf planner for pantries, larders and walk-in cupboards (Solid + Three.js): aligned levels, per-wall shelf sizes (SM to XL), editable room, returns and depths, live cut list, batten and shelf-bracket estimates, hover a figure to see it in the model, saved plans in the browser with share links (the plan lives in the URL hash), A4 PDF export (`node --experimental-strip-types src/components/shelf-planner/fixings.check.ts` and `share.check.ts` check the fixings maths and share links) |
 | `spotify-favourites`  | Browse most-explored Spotify artists & albums (ZUI)     |
 | `time`                | A quiz for learning to read the 24-hour clock           |
@@ -42,9 +41,7 @@ src/
     stats.astro          Hearts and views for every lab item
     sitemap.xml.ts       Sitemap of the homepage and every lab item
     api/reactions.ts     Hearts and views API (zander.wtf's reactions D1 database)
-    api/putting-scores.ts  Putting Greens leaderboard API (the lab's own LAB_DB)
     <slug>/index.astro   One directory per lab item, named by its slug
-migrations/              Schema for LAB_DB, the lab's own D1 database
 scripts/                 One-off data scripts, run by hand
 ```
 
@@ -100,7 +97,7 @@ In an `.md` page, put the same keys in the YAML frontmatter block.
 - Pass `description` and `image` to `Layout` for meta and social tags. Extra
   head tags, such as JSON-LD, use `slot="head"`.
 - Both React and Solid integrations are installed. They both compile JSX, so
-  `astro.config.mjs` scopes them: Solid only handles `**/word-art/**`, `**/playground/**`, `**/shelf-planner/**`, `**/putting-greens/**` and ZUI's Solid build (`**/@mrmartineau/zui/dist/solid/**`), React
+  `astro.config.mjs` scopes them: Solid only handles `**/word-art/**`, `**/playground/**`, `**/shelf-planner/**` and ZUI's Solid build (`**/@mrmartineau/zui/dist/solid/**`), React
   handles everything else. Add new Solid paths to both filters. Solid files
   also start with `/** @jsxImportSource solid-js */` (tsconfig defaults to React).
 

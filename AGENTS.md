@@ -83,18 +83,6 @@ Open any page with `#admin=<REACTIONS_ADMIN_TOKEN>` once so your own views stop
 counting. The token is a Worker secret. Run `pnpm generate-types` after any
 change to `wrangler.jsonc`.
 
-## Lab database
-
-`LAB_DB` (`lab-zander-wtf`) is a D1 database this repo owns, unlike
-`REACTIONS_DB`. Its schema lives in `migrations/`. It holds the Putting Greens
-leaderboard (`src/pages/api/putting-scores.ts`). For local dev:
-
-```sh
-pnpm exec wrangler d1 migrations apply lab-zander-wtf --local
-```
-
-Apply to production with `--remote` before deploying a change that needs it.
-
 ## Design conventions
 
 - **UI library is ZUI** (`@mrmartineau/zui`). Astro components import from
@@ -130,7 +118,7 @@ Always run `npm run build` after changes to confirm the site compiles.
 ## Notes
 
 - The React and Solid integrations are installed. Both compile JSX, so
-  `astro.config.mjs` scopes them: Solid only handles `**/word-art/**`, `**/playground/**`, `**/shelf-planner/**`, `**/putting-greens/**` and ZUI's Solid build (`**/@mrmartineau/zui/dist/solid/**`), React
+  `astro.config.mjs` scopes them: Solid only handles `**/word-art/**`, `**/playground/**`, `**/shelf-planner/**` and ZUI's Solid build (`**/@mrmartineau/zui/dist/solid/**`), React
   everything else — add new Solid paths to both filters. Solid files start with
   `/** @jsxImportSource solid-js */` because tsconfig defaults to React.
 - **Keep `README.md` up to date.** Whenever a change affects project structure,
